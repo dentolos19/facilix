@@ -4,37 +4,54 @@ set dotenv-override
 
 environment := ""
 dotenv_file := if environment == "" { ".env" } else { ".env." + environment }
+stage := if environment == "" { "production" } else { environment }
 
 setup: install
-    just environment={{ quote(environment) }} migrate
 
 install:
-    cd src/app && bun install --frozen-lockfile
-    cd src/server && uv sync --frozen
-    cd src/simulator && uv sync --frozen
+    bun install --frozen-lockfile
+    bun x tsr generate
 
 start:
-    cd src/app && bun run dev
-
-build:
-    cd src/app && bun run build
+    bun x alchemy dev
 
 check:
-    cd src/app && bun lint --fix && bun fmt && bun check --no-script
-    cd src/server && uv run ruff check --fix && uv run ruff format && uv run ty check
-    cd src/simulator && uv run ruff check --fix && uv run ruff format && uv run ty check
+    bun lint --fix && bun fmt && bun check --no-script
 
 test:
-    cd src/app && bun test
-    cd src/server && uv run python -m unittest discover -s tests
+    bun test
 
-migrate *args:
-    cd src/app && bun run db:migrate {{ args }}
+secure:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    status=0
+    docker run --rm \
+        --volume "$(git rev-parse --path-format=absolute --git-common-dir):/repo/.git:ro" \
+        --volume "$PWD/.gitleaksignore:/repo/.gitleaksignore:ro" \
+        --volume "$PWD/.gitleaks.toml:/repo/.gitleaks.toml:ro" \
+        ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --log-opts "--full-history $(git rev-parse HEAD)" \
+        --config /repo/.gitleaks.toml --gitleaks-ignore-path /repo --no-banner --redact --verbose || status=1
+    bun audit --prod --audit-level=high || status=1
+    uvx zizmor@1.33.1 --min-severity high .github || status=1
+    uvx semgrep@1.189.0 scan --metrics off --error --quiet \
+        --config p/typescript --config p/security-audit --config p/owasp-top-ten \
+        --exclude .github || status=1
+    exit "$status"
 
-deploy: install build
+plan *args:
+    bun x alchemy plan --stage {{ quote(stage) }} {{ args }}
+
+deploy *args: install
+    bun x alchemy deploy --stage {{ quote(stage) }} {{ args }}
+
+samples *args:
+    bun scripts/samples.ts {{ args }}
+
+destroy *args:
     #!/usr/bin/env bash
     set -euo pipefail
-    cd src/app
-    test -f {{ quote(dotenv_file) }}
-    just environment={{ quote(environment) }} migrate --remote
-    bun run deploy --prebuilt --secrets-file {{ quote(dotenv_file) }}
+    if [ -z {{ quote(environment) }} ]; then
+        echo "Name the environment to destroy, such as: just environment=production destroy" >&2
+        exit 1
+    fi
+    bun x alchemy destroy --stage {{ quote(stage) }} {{ args }}

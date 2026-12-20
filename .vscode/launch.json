@@ -8,7 +8,7 @@
       "command": "just start",
       "preLaunchTask": "Setup",
       "serverReadyAction": {
-        "pattern": "Local:.+(https?://.+)",
+        "pattern": "ready at .*?(https?://localhost:\\d+)",
         "uriFormat": "%s",
         "action": "openExternally"
       }
