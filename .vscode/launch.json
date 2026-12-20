@@ -6,12 +6,7 @@
       "request": "launch",
       "type": "node-terminal",
       "command": "just start",
-      "preLaunchTask": "Setup",
-      "serverReadyAction": {
-        "pattern": "ready at .*?(https?://localhost:\\d+)",
-        "uriFormat": "%s",
-        "action": "openExternally"
-      }
+      "preLaunchTask": "Setup"
     }
   ]
 }

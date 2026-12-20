@@ -17,14 +17,14 @@ Facilix deployed with the beta `cf` CLI from `src/app/cloudflare.config.ts`. A w
 
 The `production` stage adopts the resources deployed before Alchemy under their existing names: the `facilix` D1 database (`8d175dfa-86d8-46a5-8ab9-405e959dc896`), the `facilix` bucket, and the `facilix-processor` workflow. Other stages append their name and use `workers.dev`.
 
-The `facilix` Worker that the `cf` CLI deployed is never adopted. Adopting a live Worker uploads a placeholder script that answers every request with a 503 until the real upload finishes; this broke Space Tekong's first deploy. Renaming a Worker already in state replaces it, which deletes the old one. Production instead cuts over in these steps:
+The `facilix` Worker that the `cf` CLI deployed is never adopted. Adopting a live Worker uploads a placeholder script that answers every request with a 503 until the real upload finishes; this broke Space Tekong's first deploy. Renaming a Worker already in state replaces it, which deletes the old one. Production instead cut over on December 20, 2026:
 
-- **New Worker**: Deploy `facilix-app` from a workstation without its custom domain, on its `workers.dev` URL, against the production data. Its `Observer` objects start empty, so monitoring stays off until someone starts it again. Monitoring on the old Worker is stopped first, so the two never record segments for the same facility. Once `facilix-app` holds the workflow, it cannot process the old Worker's segments, which have no sample.
-- **Samples**: Upload the prepared samples to the production bucket with `just samples --remote`.
-- **Domain**: Move `facilix.dennise.me` to `facilix-app` with the Workers domains API and `override_existing_origin`, since Alchemy refuses a hostname attached to another Worker.
-- **Old Worker**: Delete the `facilix` Worker, its `facilix-server` and `facilix-simulator` containers, and their images.
+- **New Worker**: `facilix-app` was deployed from a workstation without its custom domain, on its `workers.dev` URL, against the production data, and was checked there with a test facility that was deleted afterward. No monitoring was running on the old Worker, so no segment from it reached the rebound `facilix-processor` workflow, which cannot process segments without a sample. The new `Observer` objects start empty, so monitoring stays off until someone starts it again.
+- **Samples**: The prepared samples were uploaded to the production bucket with `just samples --remote`.
+- **Domain**: `facilix.dennise.me` moved to `facilix-app` with the Workers domains API and `override_existing_origin`, with no failed requests, since Alchemy refuses a hostname attached to another Worker.
+- **Old Worker**: At the user's request, the `facilix` Worker, its `facilix-server` and `facilix-simulator` container applications, and every Facilix image in the container registry were deleted on the day of the cutover.
 
-The `cf` CLI recorded applied migrations in wrangler's `d1_migrations` table. Alchemy keeps its history in `__alchemy_migrations`. On the first deploy it finds no `__alchemy_migrations`, so it copies the two `d1_migrations` rows into it after checking each against a local file, and applies nothing else. `d1_migrations` stays as it is, frozen. The schema did not change in this move.
+The `cf` CLI recorded applied migrations in wrangler's `d1_migrations` table. Alchemy keeps its history in `__alchemy_migrations`. On the first deploy it found no `__alchemy_migrations`, so it copied the two `d1_migrations` rows into it, with their original timestamps, after checking each against a local file, and applied nothing else. `d1_migrations` stays as it is, frozen. The schema did not change in this move.
 
 Application secrets live in the Facilix Infisical project (`f5f7d99c-c899-44b1-8a7b-9c54778c1a80`): `prod` for production and `dev` for every other stage. Stages other than production read a local `.env` instead when one exists. The Roboflow workflow IDs, which the browser also reads, are stored as `VISION_OBJECT_MODEL` and `VISION_VEHICLE_MODEL` and bound as `VITE_`-prefixed variables, which Vite inlines into the bundle.
 
@@ -44,10 +44,12 @@ Deployed state lives in the `facilix-state` Worker, encrypted with `ALCHEMY_PASS
 - Losing `ALCHEMY_PASSWORD` loses access to the secrets stored in state.
 - The stack's adopt policy would take over any live Worker that shares the App's name, so the App keeps a name no other Worker uses.
 - To roll back:
-  1. Redeploy `9540b25` with the `cf` CLI from `src/app`, with a `.env.production` rebuilt from Infisical `prod`. This recreates the `facilix` Worker and its containers.
+  1. Redeploy `9540b25` with the `cf` CLI from `src/app`, with a `.env.production` rebuilt from Infisical `prod`. This recreates the `facilix` Worker and rebuilds its container images, which were deleted.
   2. Move the domain and workflow back to it.
 
   Writes made after the cutover stay in D1 and R2.
+
+- The GitHub `Production` environment's secrets and variables, which the `cf` CLI deploy used, became unused at the cutover.
 
 ### References
 
