@@ -4,16 +4,16 @@ Facilix should read as a professional facility monitoring console: dense, neutra
 
 ## Framework
 
-- The UI uses React 19 with TanStack Router file routes in [`src/app/src/routes`](src/app/src/routes).
-- Components come from shadcn/ui in the `radix-vega` style on Radix UI primitives, configured in [`src/app/components.json`](src/app/components.json). Generated primitives live in [`src/app/src/components/ui`](src/app/src/components/ui).
+- The UI uses React 19 with TanStack Router file routes in [`src/routes`](src/routes).
+- Components come from shadcn/ui in the `radix-vega` style on Radix UI primitives, configured in [`components.json`](components.json). Generated primitives live in [`src/components/ui`](src/components/ui).
 - Icons come from Lucide.
 - Charts use Recharts through the shadcn/ui chart wrapper.
-- The facility editor draws the 2D map with Konva and the 3D view with React Three Fiber and Drei. 3D facility objects live in [`src/app/src/components/objects`](src/app/src/components/objects).
+- The facility editor draws the 2D map with Konva and the 3D view with React Three Fiber and Drei. 3D facility objects live in [`src/components/objects`](src/components/objects).
 - Toasts use Sonner, and assistant messages render Markdown with Streamdown.
 
 ## Styling
 
-- Styling uses Tailwind CSS 4 with tokens defined in [`src/app/src/styles.css`](src/app/src/styles.css). Do not add a Tailwind config file.
+- Styling uses Tailwind CSS 4 with tokens defined in [`src/styles.css`](src/styles.css). Do not add a Tailwind config file.
 - Use the semantic color utilities (`bg-background`, `text-muted-foreground`, `border-border`) instead of raw palette colors, except for status colors such as red alerts.
 - Theme switching uses `next-themes` with the `class` attribute and follows the system theme by default. The `dark` variant targets `.dark` descendants.
 
@@ -32,7 +32,7 @@ Facilix should read as a professional facility monitoring console: dense, neutra
 
 ## Component Rules
 
-- Prefer existing primitives in `src/app/src/components/ui` before adding new ones, and add new primitives with the shadcn CLI.
+- Prefer existing primitives in `src/components/ui` before adding new ones, and add new primitives with the shadcn CLI.
 - Most panels and primitives use square corners (`rounded-none`). Keep `rounded-full` for status dots and spinners.
 - Dense editor panels use small text sizes such as `text-[10px]` and `text-[11px]` with muted foreground colors.
 - Use `font-mono` for identifiers, measurements, and timestamps.

@@ -4,7 +4,7 @@
 
 Facilix is a smart facility monitoring and operations platform for modern food factories. It gives facility managers and security staff one dashboard to map the facility, watch CCTV and sensor devices, and respond to incidents before they escalate.
 
-CCTV footage runs through outcome-oriented intelligence plugins backed by vision models, while a simulator streams sample cameras and sensors so the whole platform can be explored without real hardware.
+CCTV footage runs through outcome-oriented intelligence plugins backed by vision models, while simulated cameras and sensors, played from sample videos, let the whole platform be explored without real hardware.
 
 ## Features
 
@@ -18,13 +18,13 @@ CCTV footage runs through outcome-oriented intelligence plugins backed by vision
 ## Tech Stack
 
 - [TanStack Start](https://tanstack.com/start/latest) for the full-stack React application and server functions.
-- [Cloudflare](https://developers.cloudflare.com) Workers, D1, R2, Durable Objects, Workflows, and Containers for hosting and processing.
+- [Cloudflare](https://developers.cloudflare.com) Workers, D1, R2, Durable Objects, and Workflows for hosting, monitoring, and processing.
+- [Alchemy](https://alchemy.run) and [Infisical](https://infisical.com) for deployment and secrets.
 - [Drizzle ORM](https://orm.drizzle.team) for the database schema and migrations.
 - [Better Auth](https://www.better-auth.com) for authentication.
 - [shadcn/ui](https://ui.shadcn.com) and [Tailwind CSS](https://tailwindcss.com) for the interface.
 - [React Three Fiber](https://r3f.docs.pmnd.rs) and [Konva](https://konvajs.org) for the 3D view and 2D map editor.
 - [OpenRouter](https://openrouter.ai) and [Roboflow](https://roboflow.com) for the assistant and vision models.
-- [FastAPI](https://fastapi.tiangolo.com) for the Python monitoring service and simulator.
 
 ## Getting Started
 
@@ -32,29 +32,34 @@ CCTV footage runs through outcome-oriented intelligence plugins backed by vision
 
 - [Bun](https://bun.sh) 1.4 or newer
 - [Node.js](https://nodejs.org) 22.18 or newer
-- [uv](https://docs.astral.sh/uv)
 - [Just](https://just.systems)
-- [Docker](https://www.docker.com) for the local containers
-- [Git LFS](https://git-lfs.com) for the simulator's sample videos
+- [ffmpeg](https://ffmpeg.org) to prepare the sample videos
+- [Git LFS](https://git-lfs.com) for the sample videos
 
 ### Setup
 
-1. Copy `src/app/.env.template` to `src/app/.env` and fill in the keys.
-
-   ```sh
-   cp src/app/.env.template src/app/.env
-   ```
-
-2. Install the dependencies and apply the local database migrations.
+1. Install dependencies.
 
    ```sh
    just setup
    ```
 
-3. Start the development server and open `http://localhost:3000`.
+2. Connect Alchemy to Infisical once. Without Infisical access, use your own or ask the owner for the secrets and put them into `.env`, following `.env.template`.
+
+   ```sh
+   bunx alchemy profile edit --add Infisical
+   ```
+
+3. Start the app, which applies the local database migrations, and open http://localhost:3000.
 
    ```sh
    just start
+   ```
+
+4. In another terminal, upload the sample videos to the local bucket for the simulated cameras.
+
+   ```sh
+   just samples --local
    ```
 
 ## Documentation
@@ -63,7 +68,9 @@ CCTV footage runs through outcome-oriented intelligence plugins backed by vision
 - [Product Specifications](PRODUCT.md)
 - [Design System](DESIGN.md)
 - [Documentation Guidelines](docs/README.md)
-- [Cloudflare Development](docs/guides/cloudflare.md)
+- [Local Development](docs/guides/development.md)
+- [Deployment](docs/guides/deployment.md)
+- [Security Checks](docs/guides/security-checks.md)
 
 ## License
 
