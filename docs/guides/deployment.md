@@ -34,7 +34,8 @@ Deployed stages keep their state in Cloudflare, in the `facilix-state` Worker, s
 
 Application secrets live in the `Facilix` project in [Infisical](https://infisical.com): the `production` stage reads the `prod` environment, and every other stage reads `dev` unless a local `.env` exists. `production` never reads `.env`. The keys are listed in [`.env.template`](../../.env.template). Add any new key to the Worker's `env` in `alchemy.run.ts`, to `.env.template`, and to both Infisical environments.
 
-- `BETTER_AUTH_URL` is no longer a secret: production sets `https://facilix.dennise.me`, and every other stage uses the Worker's own URL, which is the `workers.dev` address when deployed and the dev server under `just start`. Delete `BETTER_AUTH_URL` from both Infisical environments.
+- `BETTER_AUTH_URL` and `OPENROUTER_REFERER` are not secrets: production sets `https://facilix.dennise.me`, and every other stage uses the Worker's own URL, which is the `workers.dev` address when deployed and the dev server under `just start`.
+- `OPENROUTER_TITLE` is not a secret: production sets `Facilix`, `just start` sets `Facilix (Development)`, and every other stage sets `Facilix (Preview)`. See [ADR 0005](../decisions/0005-derived-configuration.md).
 - `VISION_OBJECT_MODEL` and `VISION_VEHICLE_MODEL` are Roboflow workflow IDs that the browser also reads, so the Worker receives them as `VITE_VISION_OBJECT_MODEL` and `VITE_VISION_VEHICLE_MODEL`, which Vite inlines into the bundle. They are not secret.
 
 Supply `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, and `ALCHEMY_PASSWORD` through the process environment. Locally, connect a machine identity once with `bunx alchemy profile edit --add Infisical`, or export an `INFISICAL_TOKEN`.

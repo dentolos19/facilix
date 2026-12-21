@@ -16,6 +16,7 @@ const workerName = "facilix";
 const productionStage = "production";
 const infisicalProject = "f5f7d99c-c899-44b1-8a7b-9c54778c1a80";
 const domain = "facilix.dennise.me";
+const title = "Facilix";
 
 /**
  * Derives every resource name from `workerName`: the app Worker is `facilix-app`, the workflows `facilix-processor`
@@ -52,6 +53,10 @@ export const App = Cloudflare.Website.Vite(
     const { stage } = yield* Stack;
     const name = yield* names;
     const production = stage === productionStage;
+    const development = process.env.ALCHEMY_DEV === "true";
+    // Production is served on its custom domain. Every other stage uses its own URL: the Worker's, or the local dev
+    // server's under `alchemy dev`.
+    const url = production ? `https://${domain}` : Cloudflare.Worker.URL;
     return {
       // A new Worker that replaced the `facilix` Worker deployed before Alchemy. See decision 0002.
       name: name("app"),
@@ -69,13 +74,12 @@ export const App = Cloudflare.Website.Vite(
       },
       env: {
         BETTER_AUTH_SECRET: secret("BETTER_AUTH_SECRET"),
-        // Production keeps its custom domain. Every other stage signs in at its own URL: the Worker's, or the local
-        // dev server's under `alchemy dev`.
-        BETTER_AUTH_URL: production ? `https://${domain}` : Cloudflare.Worker.URL,
+        BETTER_AUTH_URL: url,
         OPENROUTER_API_KEY: secret("OPENROUTER_API_KEY"),
         OPENROUTER_MODEL: secret("OPENROUTER_MODEL"),
-        OPENROUTER_REFERER: secret("OPENROUTER_REFERER"),
-        OPENROUTER_TITLE: secret("OPENROUTER_TITLE"),
+        // OpenRouter attributes requests to the app's URL and name, marked outside production.
+        OPENROUTER_REFERER: url,
+        OPENROUTER_TITLE: production ? title : `${title} (${development ? "Development" : "Preview"})`,
         ROBOFLOW_API_KEY: secret("ROBOFLOW_API_KEY"),
         // Roboflow workflow IDs, which the browser also reads. Only `VITE_` keys are inlined into the bundle.
         VITE_VISION_OBJECT_MODEL: secret("VISION_OBJECT_MODEL"),
