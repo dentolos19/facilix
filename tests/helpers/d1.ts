@@ -50,7 +50,7 @@ export function createTestD1(): { d1: D1Database; sqlite: Database } {
   return { d1: d1 as unknown as D1Database, sqlite };
 }
 
-/** A minimal in-memory R2 bucket for `head`, `get` and `put`. */
+/** A minimal in-memory R2 bucket for `head`, `get`, `put` and `delete`. */
 export function createTestBucket(objects: Record<string, Uint8Array | string> = {}) {
   const store = new Map<string, Uint8Array>(
     Object.entries(objects).map(([key, value]) => [
@@ -77,6 +77,9 @@ export function createTestBucket(objects: Record<string, Uint8Array | string> = 
     },
     async put(key: string, value: string | Uint8Array) {
       store.set(key, typeof value === "string" ? new TextEncoder().encode(value) : value);
+    },
+    async delete(keys: string | string[]) {
+      for (const key of Array.isArray(keys) ? keys : [keys]) store.delete(key);
     },
   };
   return bucket as typeof bucket & R2Bucket;

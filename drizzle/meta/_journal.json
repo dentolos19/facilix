@@ -15,6 +15,13 @@
       "when": 1787139493382,
       "tag": "0001_ambitious_mantis",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797835676900,
+      "tag": "0002_retention_indexes",
+      "breakpoints": true
     }
   ]
 }

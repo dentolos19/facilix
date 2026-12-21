@@ -18,9 +18,9 @@ const infisicalProject = "f5f7d99c-c899-44b1-8a7b-9c54778c1a80";
 const domain = "facilix.dennise.me";
 
 /**
- * Derives every resource name from `workerName`: the app Worker is `facilix-app`, the workflow `facilix-processor`,
- * and the database and bucket `facilix`. Production keeps the data resources deployed before Alchemy, so adopting
- * them keeps their data, and every other stage appends its own name, so `facilix-app` becomes `facilix-app-staging`.
+ * Derives every resource name from `workerName`: the app Worker is `facilix-app`, the workflows `facilix-processor`
+ * and `facilix-pruner`, and the database and bucket `facilix`. Production keeps the names of the data resources
+ * deployed before Alchemy, and every other stage appends its own name, so `facilix-app` becomes `facilix-app-staging`.
  * Names only allow lowercase letters, digits, and hyphens, so `dev_dennise` becomes `dev-dennise`.
  */
 const names = Effect.gen(function* () {
@@ -31,14 +31,19 @@ const names = Effect.gen(function* () {
 
 const secret = (key: string) => Config.Redacted(key);
 
+/** Resources that hold data or state are protected in production, so a replacing edit or a destroy fails at plan time. */
+const protectInProduction = Alchemy.RemovalPolicy.protect(Effect.map(Stack, ({ stage }) => stage === productionStage));
+
 export const Database = Effect.gen(function* () {
   const name = yield* names;
-  return yield* Cloudflare.D1.Database("Database", { name: name(), migrations: "./migrations" });
+  return yield* Cloudflare.D1.Database("Database", { name: name(), migrations: "./migrations" }).pipe(
+    protectInProduction,
+  );
 });
 
 export const Bucket = Effect.gen(function* () {
   const name = yield* names;
-  return yield* Cloudflare.R2.Bucket("Bucket", { name: name() });
+  return yield* Cloudflare.R2.Bucket("Bucket", { name: name() }).pipe(protectInProduction);
 });
 
 export const App = Cloudflare.Website.Vite(
@@ -48,8 +53,7 @@ export const App = Cloudflare.Website.Vite(
     const name = yield* names;
     const production = stage === productionStage;
     return {
-      // A new Worker that replaced the `facilix` Worker deployed before Alchemy. Keep this name unused by any other
-      // live Worker, since the stack's adopt policy would take it over. See decision 0002.
+      // A new Worker that replaced the `facilix` Worker deployed before Alchemy. See decision 0002.
       name: name("app"),
       main: "./src/server.ts",
       compatibility: { date: "2026-10-01", flags: ["nodejs_compat"] },
@@ -58,13 +62,16 @@ export const App = Cloudflare.Website.Vite(
       workersDev: !production,
       dev: { port: 3000 },
       observability: {
+        enabled: true,
         logs: { enabled: true, invocationLogs: true },
         traces: { enabled: true },
         issues: { enabled: true },
       },
       env: {
         BETTER_AUTH_SECRET: secret("BETTER_AUTH_SECRET"),
-        BETTER_AUTH_URL: secret("BETTER_AUTH_URL"),
+        // Production keeps its custom domain. Every other stage signs in at its own URL: the Worker's, or the local
+        // dev server's under `alchemy dev`.
+        BETTER_AUTH_URL: production ? `https://${domain}` : Cloudflare.Worker.URL,
         OPENROUTER_API_KEY: secret("OPENROUTER_API_KEY"),
         OPENROUTER_MODEL: secret("OPENROUTER_MODEL"),
         OPENROUTER_REFERER: secret("OPENROUTER_REFERER"),
@@ -78,10 +85,16 @@ export const App = Cloudflare.Website.Vite(
         BUCKET: yield* Bucket,
         OBSERVER: Cloudflare.DurableObject<Observer>("Observer", { className: "Observer", storage: "sqlite" }),
         PROCESSOR: Cloudflare.Workflow("Processor", { workflowName: name("processor"), className: "Processor" }),
+        // Deletes history older than the retention window daily at 03:00 UTC. See `src/lib/retention.ts`.
+        PRUNER: Cloudflare.Workflow("Pruner", {
+          workflowName: name("pruner"),
+          className: "Pruner",
+          schedules: ["0 3 * * *"],
+        }),
       },
     };
   }),
-);
+).pipe(protectInProduction);
 
 export type AppEnv = Cloudflare.InferEnv<typeof App>;
 
@@ -115,9 +128,5 @@ export default Alchemy.Stack(
   Effect.gen(function* () {
     const app = yield* App;
     return { url: app.url };
-  }).pipe(
-    // Takes over the database, bucket, and workflow deployed before Alchemy, keeping their data, instead of failing
-    // on the conflict. The App's name matches no live Worker, so it is always created.
-    Alchemy.AdoptPolicy.adopt(true),
-  ),
+  }),
 );

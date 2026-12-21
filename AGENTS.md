@@ -11,6 +11,7 @@ Facilix is a smart facility monitoring and operations platform for a food factor
 - `just test`: Run the Bun tests in `tests/`, which need no services.
 - `just secure`: Scan for leaked secrets, vulnerable dependencies, unsafe workflows, and risky code. See [Security Checks](docs/guides/security-checks.md).
 - `just plan`: Preview what `just deploy` would create, adopt, or change.
+- `just drift`: Report resources that changed outside Alchemy, without repairing them.
 - `just deploy`: Create or update every resource, apply migrations, and deploy with Alchemy, using secrets from Infisical. Set `environment=<name>` to deploy another stage.
 - `just samples`: Prepare the sample videos with ffmpeg and upload them to R2, with `--local` for `just start` or `--remote` for production. See [Local Development](docs/guides/development.md).
 - `just destroy`: Delete every resource of a stage. Refuses to run without an explicit `environment`.
@@ -21,7 +22,7 @@ TanStack Start with React 19 on Cloudflare Workers (D1, R2, Durable Objects, and
 
 ## Rules
 
-- Declare Worker bindings and secrets in [`alchemy.run.ts`](alchemy.run.ts), list each secret in `.env.template`, and add it to the `dev` and `prod` environments of the Facilix Infisical project. Keep production resource names unchanged, since production adopts them, and never give the App the name of a live Worker. See [0002](docs/decisions/0002-alchemy-and-infisical.md).
+- Declare Worker bindings and secrets in [`alchemy.run.ts`](alchemy.run.ts), list each secret in `.env.template`, and add it to the `dev` and `prod` environments of the Facilix Infisical project. Keep production resource names unchanged, since they match the resources deployed before Alchemy, and never give the App the name of a live Worker. Monitoring history is deleted after `RETENTION_DAYS` in [`src/lib/retention.ts`](src/lib/retention.ts); never prune reference data. See [0002](docs/decisions/0002-alchemy-and-infisical.md).
 - Define the database schema in [`src/lib/database/schema.ts`](src/lib/database/schema.ts), generate migrations into `migrations/` with `bun scripts/generate.ts --name <name>`, and never edit or rename one that has been deployed.
 - Keep the sample catalog in [`samples/videos.json`](samples/videos.json) and its videos in Git LFS. After changing a sample, run `just samples` again for each bucket. Never delete assets under `samples/` in R2, since every facility shares them. See [0003](docs/decisions/0003-cloudflare-media-services.md).
 

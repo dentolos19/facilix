@@ -179,26 +179,30 @@ export const facilityDevice = sqliteTable("facility_devices", {
     .$onUpdate(() => new Date()),
 });
 
-export const facilityEvent = sqliteTable("facility_events", {
-  id: text("id")
-    .primaryKey()
-    .$default(() => crypto.randomUUID()),
-  facilityId: text("facility_id")
-    .notNull()
-    .references(() => facility.id, { onDelete: "cascade" }),
-  deviceId: text("device_id").references(() => facilityDevice.id, { onDelete: "cascade" }),
-  severity: text("severity").notNull(),
-  type: text("type").notNull(),
-  message: text("message").notNull(),
-  data: text("data", { mode: "json" }).$type<JsonObject>().notNull(),
-  createdAt: integer("created_at", { mode: "timestamp_ms" })
-    .notNull()
-    .$default(() => new Date()),
-  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
-    .notNull()
-    .$default(() => new Date())
-    .$onUpdate(() => new Date()),
-});
+export const facilityEvent = sqliteTable(
+  "facility_events",
+  {
+    id: text("id")
+      .primaryKey()
+      .$default(() => crypto.randomUUID()),
+    facilityId: text("facility_id")
+      .notNull()
+      .references(() => facility.id, { onDelete: "cascade" }),
+    deviceId: text("device_id").references(() => facilityDevice.id, { onDelete: "cascade" }),
+    severity: text("severity").notNull(),
+    type: text("type").notNull(),
+    message: text("message").notNull(),
+    data: text("data", { mode: "json" }).$type<JsonObject>().notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$default(() => new Date()),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$default(() => new Date())
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [index("facility_events_created_at_idx").on(table.createdAt)],
+);
 
 /**
  * Evidence attachments linked to a facility event.
@@ -239,27 +243,31 @@ export const eventAttachment = sqliteTable(
  * The actual binary is in the R2 bucket — the `assetId` column
  * references the `assets` table which holds storage metadata.
  */
-export const videoSegment = sqliteTable("video_segments", {
-  id: text("id")
-    .primaryKey()
-    .$default(() => crypto.randomUUID()),
-  assetId: text("asset_id")
-    .notNull()
-    .references(() => asset.id, { onDelete: "cascade" }),
-  facilityId: text("facility_id")
-    .notNull()
-    .references(() => facility.id, { onDelete: "cascade" }),
-  deviceId: text("device_id")
-    .notNull()
-    .references(() => facilityDevice.id, { onDelete: "cascade" }),
-  data: text("data", { mode: "json" }).default("{}").$type<Record<string, unknown>>().notNull(),
-  durationSec: integer("duration_sec"),
-  startedAt: integer("started_at", { mode: "timestamp_ms" }).notNull(),
-  endedAt: integer("ended_at", { mode: "timestamp_ms" }),
-  createdAt: integer("created_at", { mode: "timestamp_ms" })
-    .notNull()
-    .$default(() => new Date()),
-});
+export const videoSegment = sqliteTable(
+  "video_segments",
+  {
+    id: text("id")
+      .primaryKey()
+      .$default(() => crypto.randomUUID()),
+    assetId: text("asset_id")
+      .notNull()
+      .references(() => asset.id, { onDelete: "cascade" }),
+    facilityId: text("facility_id")
+      .notNull()
+      .references(() => facility.id, { onDelete: "cascade" }),
+    deviceId: text("device_id")
+      .notNull()
+      .references(() => facilityDevice.id, { onDelete: "cascade" }),
+    data: text("data", { mode: "json" }).default("{}").$type<Record<string, unknown>>().notNull(),
+    durationSec: integer("duration_sec"),
+    startedAt: integer("started_at", { mode: "timestamp_ms" }).notNull(),
+    endedAt: integer("ended_at", { mode: "timestamp_ms" }),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$default(() => new Date()),
+  },
+  (table) => [index("video_segments_created_at_idx").on(table.createdAt)],
+);
 
 export const facilityProcess = sqliteTable(
   "facility_processes",
@@ -307,45 +315,53 @@ export const facilityProcess = sqliteTable(
  * Sensor readings persisted for history and latest-value queries.
  * Each reading from the monitoring container gets a row here.
  */
-export const sensorReading = sqliteTable("sensor_readings", {
-  id: text("id")
-    .primaryKey()
-    .$default(() => crypto.randomUUID()),
-  facilityId: text("facility_id")
-    .notNull()
-    .references(() => facility.id, { onDelete: "cascade" }),
-  deviceId: text("device_id")
-    .notNull()
-    .references(() => facilityDevice.id, { onDelete: "cascade" }),
-  sensorType: text("sensor_type").notNull(),
-  value: real("value").notNull(),
-  unit: text("unit").notNull(),
-  status: text("status").notNull().default("ok"),
-  secondaryValue: real("secondary_value"),
-  secondaryUnit: text("secondary_unit"),
-  batteryPct: real("battery_pct"),
-  signalRssiDbm: integer("signal_rssi_dbm"),
-  source: text("source").notNull().default("simulation"),
-  timestamp: integer("timestamp", { mode: "timestamp_ms" }).notNull(),
-  createdAt: integer("created_at", { mode: "timestamp_ms" })
-    .notNull()
-    .$default(() => new Date()),
-});
+export const sensorReading = sqliteTable(
+  "sensor_readings",
+  {
+    id: text("id")
+      .primaryKey()
+      .$default(() => crypto.randomUUID()),
+    facilityId: text("facility_id")
+      .notNull()
+      .references(() => facility.id, { onDelete: "cascade" }),
+    deviceId: text("device_id")
+      .notNull()
+      .references(() => facilityDevice.id, { onDelete: "cascade" }),
+    sensorType: text("sensor_type").notNull(),
+    value: real("value").notNull(),
+    unit: text("unit").notNull(),
+    status: text("status").notNull().default("ok"),
+    secondaryValue: real("secondary_value"),
+    secondaryUnit: text("secondary_unit"),
+    batteryPct: real("battery_pct"),
+    signalRssiDbm: integer("signal_rssi_dbm"),
+    source: text("source").notNull().default("simulation"),
+    timestamp: integer("timestamp", { mode: "timestamp_ms" }).notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$default(() => new Date()),
+  },
+  (table) => [index("sensor_readings_timestamp_idx").on(table.timestamp)],
+);
 
 /**
  * Idempotency tracking for monitoring API (segment uploads).
  * Prevents duplicate processing on network retry.
  */
-export const idempotencyKey = sqliteTable("idempotency_keys", {
-  id: text("id").primaryKey(), // the idempotency key value itself
-  facilityId: text("facility_id").notNull(),
-  deviceId: text("device_id").notNull(),
-  action: text("action").notNull(), // "segment"
-  result: text("result", { mode: "json" }).$type<string>().notNull(),
-  createdAt: integer("created_at", { mode: "timestamp_ms" })
-    .notNull()
-    .$default(() => new Date()),
-});
+export const idempotencyKey = sqliteTable(
+  "idempotency_keys",
+  {
+    id: text("id").primaryKey(), // the idempotency key value itself
+    facilityId: text("facility_id").notNull(),
+    deviceId: text("device_id").notNull(),
+    action: text("action").notNull(), // "segment"
+    result: text("result", { mode: "json" }).$type<string>().notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$default(() => new Date()),
+  },
+  (table) => [index("idempotency_keys_created_at_idx").on(table.createdAt)],
+);
 
 /**
  * Model detection outputs stored per sampled frame.

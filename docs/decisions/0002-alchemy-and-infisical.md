@@ -42,7 +42,7 @@ Deployed state lives in the `facilix-state` Worker, encrypted with `ALCHEMY_PASS
 - One file describes the infrastructure, and a stage is one command away for testing.
 - Manual workflow runs deploy only `main`, because the Infisical identity trusts no other branch.
 - Losing `ALCHEMY_PASSWORD` loses access to the secrets stored in state.
-- The stack's adopt policy would take over any live Worker that shares the App's name, so the App keeps a name no other Worker uses.
+- The stack's adopt policy, which took over the pre-Alchemy resources, was removed afterward by [0004](0004-retention-and-hardening.md).
 - To roll back:
   1. Redeploy `9540b25` with the `cf` CLI from `src/app`, with a `.env.production` rebuilt from Infisical `prod`. This recreates the `facilix` Worker and rebuilds its container images, which were deleted.
   2. Move the domain and workflow back to it.

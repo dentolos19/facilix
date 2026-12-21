@@ -5,6 +5,7 @@ import { isSampleAsset } from "#/lib/simulation/cctv";
 
 export { Observer } from "#/lib/bindings/observer";
 export { Processor } from "#/lib/bindings/processor";
+export { Pruner } from "#/lib/bindings/pruner";
 
 export default createServerEntry({
   async fetch(request) {
