@@ -89,11 +89,11 @@ export const App = Cloudflare.Website.Vite(
         BUCKET: yield* Bucket,
         OBSERVER: Cloudflare.DurableObject<Observer>("Observer", { className: "Observer", storage: "sqlite" }),
         PROCESSOR: Cloudflare.Workflow("Processor", { workflowName: name("processor"), className: "Processor" }),
-        // Deletes history older than the retention window daily at 16:00 UTC (00:00 Singapore time). See `src/lib/retention.ts`.
+        // Deletes history older than the retention window daily at 00:00 UTC. See `src/lib/retention.ts`.
         PRUNER: Cloudflare.Workflow("Pruner", {
           workflowName: name("pruner"),
           className: "Pruner",
-          schedules: ["0 16 * * *"],
+          schedules: ["0 0 * * *"],
         }),
       },
     };
