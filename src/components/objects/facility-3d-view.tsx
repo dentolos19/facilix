@@ -15,16 +15,19 @@ import { Ground } from "./ground";
 import { Room } from "./room";
 
 function CameraSetup({ bounds }: { bounds: { x: number; z: number; width: number; depth: number } }) {
-  const { camera } = useThree();
+  const get = useThree((state) => state.get);
   const centerX = bounds.x + bounds.width / 2;
   const centerZ = bounds.z + bounds.depth / 2;
   const distance = Math.max(bounds.width, bounds.depth) * 1.8;
   const initialDistance = Math.max(distance, 6);
 
   useEffect(() => {
-    camera.position.set(centerX + initialDistance * 0.6, initialDistance * 0.5, centerZ + initialDistance * 0.6);
+    const { camera, size } = get();
+    // A screen that is taller than wide needs more distance to show the whole building.
+    const distance = initialDistance * Math.max(1, size.height / Math.max(1, size.width));
+    camera.position.set(centerX + distance * 0.6, distance * 0.5, centerZ + distance * 0.6);
     camera.lookAt(centerX, 1.5, centerZ);
-  }, [camera, centerX, centerZ, initialDistance]);
+  }, [centerX, centerZ, get, initialDistance]);
 
   return null;
 }

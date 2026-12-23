@@ -29,9 +29,9 @@ function CardHeader({ className, ...props }: React.ComponentProps<"div">) {
   );
 }
 
-function CardTitle({ className, ...props }: React.ComponentProps<"div">) {
+function CardTitle({ className, ...props }: React.ComponentProps<"h2">) {
   return (
-    <div
+    <h2
       className={cn("font-heading text-sm font-medium group-data-[size=sm]/card:text-sm", className)}
       data-slot="card-title"
       {...props}
