@@ -137,7 +137,7 @@ function CctvCaptureSettingsCard({ device }: { device: DeviceDetail }) {
               Continuous recording, {segments.durationSec ?? 30}s per segment
             </p>
           </div>
-          <span className="shrink-0 rounded bg-green-500/10 px-1.5 py-0.5 text-[10px] font-medium text-green-700 dark:text-green-400">
+          <span className="shrink-0 rounded bg-green-500/10 px-1.5 py-0.5 text-[10px] font-medium text-green-800 dark:text-green-400">
             On
           </span>
         </div>
@@ -235,7 +235,7 @@ function CctvIntelligencePluginsCard({ device }: { device: DeviceDetail }) {
                   <span
                     className={
                       config.enabled
-                        ? "rounded bg-green-500/10 px-1.5 py-0.5 text-[10px] font-medium text-green-700 uppercase dark:text-green-400"
+                        ? "rounded bg-green-500/10 px-1.5 py-0.5 text-[10px] font-medium text-green-800 uppercase dark:text-green-400"
                         : "rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground uppercase"
                     }
                   >

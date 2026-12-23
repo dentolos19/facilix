@@ -1138,7 +1138,7 @@ function FacilityPage({ facilityId }: { facilityId: string }) {
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
-                  aria-label={layoutView === "3d" ? "Switch to 2D view" : "Switch to 3D view"}
+                  aria-label={layoutView === "3d" ? "Switch to 2D View" : "Switch to 3D View"}
                   onClick={() => setLayoutView(layoutView === "3d" ? "2d" : "3d")}
                   size="icon-sm"
                   variant={layoutView === "3d" ? "secondary" : "ghost"}

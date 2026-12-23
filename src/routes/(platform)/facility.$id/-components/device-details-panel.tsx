@@ -15,7 +15,7 @@ import { EventSeverityBadge } from "./global-events-panel";
 import { SensorReadingPanel } from "./sensor-reading-panel";
 
 const STATUS_STYLES: Record<string, { bg: string; dot: string }> = {
-  online: { bg: "bg-green-500/10 text-green-700 dark:text-green-400", dot: "bg-green-500" },
+  online: { bg: "bg-green-500/10 text-green-800 dark:text-green-400", dot: "bg-green-500" },
   degraded: { bg: "bg-amber-500/10 text-amber-700 dark:text-amber-400", dot: "bg-amber-500" },
   error: { bg: "bg-red-500/10 text-red-700 dark:text-red-400", dot: "bg-red-500" },
   offline: { bg: "bg-red-500/10 text-red-700 dark:text-red-400", dot: "bg-red-500" },
@@ -91,7 +91,7 @@ function CctvIntelligencePluginsSection({ device }: { device: PlacedItem }) {
               <span
                 className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-medium ${
                   config.enabled
-                    ? "bg-green-500/10 text-green-700 dark:text-green-400"
+                    ? "bg-green-500/10 text-green-800 dark:text-green-400"
                     : "bg-muted text-muted-foreground"
                 }`}
               >

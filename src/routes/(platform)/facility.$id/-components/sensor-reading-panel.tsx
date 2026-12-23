@@ -152,7 +152,7 @@ export function SensorReadingPanel({ selectedDevice, facilityId }: SensorReading
 
 function StatusBadge({ status }: { status: string }) {
   const colorMap: Record<string, string> = {
-    ok: "bg-green-500/10 text-green-700 dark:text-green-400",
+    ok: "bg-green-500/10 text-green-800 dark:text-green-400",
     degraded: "bg-amber-500/10 text-amber-700 dark:text-amber-400",
     offline: "bg-red-500/10 text-red-700 dark:text-red-400",
     error: "bg-red-500/10 text-red-700 dark:text-red-400",
