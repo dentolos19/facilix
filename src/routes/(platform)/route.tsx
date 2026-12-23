@@ -3,20 +3,12 @@ import { useEffect } from "react";
 
 import { Spinner } from "#/components/ui/spinner";
 import { useSession } from "#/lib/auth/client";
-import { requireSession } from "#/lib/auth/guard";
 
 export const Route = createFileRoute("/(platform)")({
-  beforeLoad: async ({ context }) => {
-    const request = (context as { request?: Request }).request;
-    const binding = (context as { cloudflare?: { env?: { DB?: D1Database } } }).cloudflare?.env?.DB;
-
-    if (request && binding) {
-      await requireSession(request, binding);
-    }
-  },
   component: Layout,
 });
 
+// This only decides what to show. Every server function and route checks the session and the facility itself.
 function Layout() {
   const { data: session, isPending } = useSession();
   const navigate = useNavigate();

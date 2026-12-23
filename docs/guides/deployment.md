@@ -26,7 +26,7 @@
 
 The `production` stage keeps the database, bucket, and workflow deployed before Alchemy under these names, and Alchemy adopted them on the first deploy. The stack declares no adopt policy anymore, so a resource that exists outside state fails the deploy instead of being taken over. To adopt one on purpose, run `just plan --adopt` and `just deploy --adopt` once. The App is a new Worker, `facilix-app`, which replaced the `facilix` Worker that the `cf` CLI deployed.
 
-In `production`, the database, the bucket, and the Worker (with its Durable Object and workflows) are protected: a plan that would replace or delete one fails, and so does `destroy`. To remove one on purpose, drop `protectInProduction` from it in `alchemy.run.ts` and deploy that change first.
+In `production`, the database, the bucket, and the Worker (with its Durable Object and workflows) are protected: a plan that would replace or delete one fails, and so does `destroy`. To remove one on purpose, drop `protectProduction` from it in `alchemy.run.ts` and deploy that change first.
 
 Deployed stages keep their state in Cloudflare, in the `facilix-state` Worker, so CI and every machine with the Cloudflare credentials share it. Secrets stored in state are encrypted with `ALCHEMY_PASSWORD`; keep it in a password manager, since losing it loses access to them. The deployment token needs access to Workers Scripts, D1, R2, Workflows, and the Workers routes and custom domains of the `dennise.me` zone.
 

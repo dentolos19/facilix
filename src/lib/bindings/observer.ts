@@ -14,32 +14,9 @@ import {
 } from "#/lib/monitoring/monitor";
 import type { FacilityEvent, MonitoringStatus, ObserverSocketMessage } from "#/lib/monitoring/types";
 import { recordEvent } from "#/lib/monitoring/utils";
+import { OBSERVER_USER_HEADER } from "#/lib/observer.server";
 
 const log = createLogger("observer");
-
-interface Observation {
-  id: string;
-  deviceId: string;
-  type: string;
-  data: string;
-  createdAt: string;
-}
-
-function toEvent(row: {
-  id: string;
-  device_id: string;
-  type: string;
-  data: string;
-  created_at: string;
-}): FacilityEvent {
-  return {
-    id: row.id,
-    deviceId: row.device_id,
-    type: row.type,
-    data: row.data,
-    createdAt: row.created_at,
-  };
-}
 
 /**
  * Observer — A Durable Object for coordinating real-time event observation
@@ -52,7 +29,6 @@ function toEvent(row: {
  * RPC (from server functions):
  *   const stub = env.OBSERVER.getByName(facilityId);
  *   await stub.recordEvent("device-abc", "monitoring:started", "{}");
- *   const events = stub.queryEvents("device-abc");
  *
  * WebSocket (from the browser):
  *   const ws = new WebSocket(`${location.origin}/api/facility/${id}/observer/ws`);
@@ -108,22 +84,18 @@ export class Observer extends DurableObject<Env> {
   // ── WebSocket handler (called via DO stub .fetch()) ────────────────
 
   async fetch(request: Request): Promise<Response> {
-    const upgrade = request.headers.get("Upgrade")?.toLowerCase();
-    if (upgrade !== "websocket") {
-      return new Response("Observer DO ready", { status: 200 });
-    }
-
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
 
-    this.ctx.acceptWebSocket(server);
+    // The Worker has already checked access; the tag lets `disconnectUser` find this socket again.
+    this.ctx.acceptWebSocket(server, [request.headers.get(OBSERVER_USER_HEADER) ?? ""]);
 
     // Send an initial snapshot of recent events
-    const recent = this.queryEvents(undefined, undefined, 200);
+    const recent = this.recentEvents(200);
     this.send(server, { type: "snapshot", events: recent });
 
     const clientCount = this.ctx.getWebSockets().length;
-    log.info("WebSocket client connected", { clientCount, eventsInSnapshot: recent.length });
+    log.info("observer_client_connected", { clientCount, eventsInSnapshot: recent.length });
 
     return new Response(null, {
       status: 101,
@@ -172,166 +144,34 @@ export class Observer extends DurableObject<Env> {
     await this.ensureCleanup();
 
     const clientCount = this.ctx.getWebSockets().length;
-    log.debug("Event recorded", { id, type, deviceId, clientCount });
+    log.debug("event_recorded", { id, type, deviceId, clientCount });
 
     return { success: true };
   }
 
-  /**
-   * Record a new observation for a device (legacy API, also broadcasts).
-   */
-  async recordObservation(id: string, deviceId: string, type: string, data: string): Promise<{ success: boolean }> {
-    const now = new Date().toISOString();
-
-    this.ctx.storage.sql.exec(
-      `INSERT OR IGNORE INTO observations (id, device_id, type, data, created_at)
-       VALUES (?, ?, ?, ?, ?)`,
-      id,
-      deviceId,
-      type,
-      data,
-      now,
-    );
-
-    const event: FacilityEvent = { id, deviceId, type, data, createdAt: now };
-    this.broadcast({ type: "event", event });
-
-    await this.ensureCleanup();
-
-    log.debug("Observation recorded", { id, type, deviceId });
-
-    return { success: true };
+  /** Close every socket a user opened, after they lose access to the facility. */
+  disconnectUser(userId: string): void {
+    for (const ws of this.ctx.getWebSockets(userId)) ws.close(1008, "Access removed.");
   }
 
-  /**
-   * Query events, optionally filtered by device and/or type
-   * within a time window. Results are newest-first.
-   */
-  queryEvents(deviceId?: string, type?: string, limit: number = 100): FacilityEvent[] {
-    const conditions: string[] = [];
-    const params: unknown[] = [];
-
-    if (deviceId) {
-      conditions.push("device_id = ?");
-      params.push(deviceId);
-    }
-
-    if (type) {
-      conditions.push("type = ?");
-      params.push(type);
-    }
-
-    const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
-
-    const results = this.ctx.storage.sql.exec<{
-      id: string;
-      device_id: string;
-      type: string;
-      data: string;
-      created_at: string;
-    }>(
-      `SELECT id, device_id, type, data, created_at
-       FROM observations
-       ${where}
-       ORDER BY created_at DESC
-       LIMIT ?`,
-      ...params,
-      limit,
-    );
-
-    return results.toArray().map(toEvent);
-  }
-
-  /**
-   * Query observations, optionally filtered by device and/or type
-   * within a time window. Results are newest-first.
-   *
-   * @deprecated Use `queryEvents` instead.
-   */
-  queryObservations(deviceId?: string, type?: string, since?: string, limit: number = 100): Observation[] {
-    const conditions: string[] = [];
-    const params: unknown[] = [];
-
-    if (deviceId) {
-      conditions.push("device_id = ?");
-      params.push(deviceId);
-    }
-
-    if (type) {
-      conditions.push("type = ?");
-      params.push(type);
-    }
-
-    if (since) {
-      conditions.push("created_at >= ?");
-      params.push(since);
-    }
-
-    const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
-
-    const results = this.ctx.storage.sql.exec<{
-      id: string;
-      device_id: string;
-      type: string;
-      data: string;
-      created_at: string;
-    }>(
-      `SELECT id, device_id, type, data, created_at
-       FROM observations
-       ${where}
-       ORDER BY created_at DESC
-       LIMIT ?`,
-      ...params,
-      limit,
-    );
-
-    return results.toArray().map((row) => ({
-      id: row.id,
-      deviceId: row.device_id,
-      type: row.type,
-      data: row.data,
-      createdAt: row.created_at,
-    }));
-  }
-
-  /**
-   * Query events for a specific device within a time window, optionally
-   * restricted to a set of event types. Results are oldest-first so callers
-   * can iterate the segment timeline in playback order.
-   */
-  queryByDeviceWindow(deviceId: string, fromIso: string, toIso: string, types: string[] = []): FacilityEvent[] {
-    const params: unknown[] = [deviceId, fromIso, toIso];
-    let typeClause = "";
-    if (types.length > 0) {
-      typeClause = ` AND type IN (${types.map(() => "?").join(",")})`;
-      params.push(...types);
-    }
-
-    const results = this.ctx.storage.sql.exec<{
-      id: string;
-      device_id: string;
-      type: string;
-      data: string;
-      created_at: string;
-    }>(
-      `SELECT id, device_id, type, data, created_at
-       FROM observations
-       WHERE device_id = ? AND created_at BETWEEN ? AND ?${typeClause}
-       ORDER BY created_at ASC`,
-      ...params,
-    );
-
-    return results.toArray().map(toEvent);
-  }
-
-  /** Return a summary of observation counts grouped by type. */
-  getSummary(): Record<string, number> {
-    const results = this.ctx.storage.sql.exec<{
-      type: string;
-      count: number;
-    }>("SELECT type, COUNT(*) AS count FROM observations GROUP BY type");
-
-    return Object.fromEntries(results.toArray().map((r) => [r.type, r.count]));
+  /** The latest events, newest first. */
+  private recentEvents(limit: number): FacilityEvent[] {
+    return this.ctx.storage.sql
+      .exec<{ id: string; device_id: string; type: string; data: string; created_at: string }>(
+        `SELECT id, device_id, type, data, created_at
+         FROM observations
+         ORDER BY created_at DESC
+         LIMIT ?`,
+        limit,
+      )
+      .toArray()
+      .map((row) => ({
+        id: row.id,
+        deviceId: row.device_id,
+        type: row.type,
+        data: row.data,
+        createdAt: row.created_at,
+      }));
   }
 
   // ── Internal helpers ───────────────────────────────────────────────
@@ -374,13 +214,13 @@ export class Observer extends DurableObject<Env> {
     // Broadcast empty snapshot so all connected clients see cleared state
     this.broadcast({ type: "snapshot", events: [] });
 
-    log.info("Events cleared", { deletedCount: countBefore });
+    log.info("events_cleared", { deletedCount: countBefore });
 
     return { success: true };
   }
 
   /**
-   * Delete ALL storage for this Observer instance and broadcast empty state.
+   * Delete ALL storage for this Observer instance and disconnect its clients.
    *
    * Unlike clearEvents(), this calls ctx.storage.deleteAll() which removes
    * all DO SQLite storage including any internal metadata and alarms.
@@ -394,9 +234,9 @@ export class Observer extends DurableObject<Env> {
     await this.ctx.storage.deleteAll();
     this.cleanupScheduled = false;
 
-    this.broadcast({ type: "snapshot", events: [] });
+    for (const ws of this.ctx.getWebSockets()) ws.close(1000, "The facility was deleted.");
 
-    log.info("Observer storage deleted", { deletedEvents: countBefore });
+    log.info("observer_storage_deleted", { deletedEvents: countBefore });
 
     return { success: true };
   }
@@ -425,9 +265,9 @@ export class Observer extends DurableObject<Env> {
     try {
       await announceStart(this.monitorContext(), state, config);
     } catch (error) {
-      log.error("Monitoring start events failed", { error: String(error), facilityId });
+      log.error("monitoring_start_events_failed", { error, facilityId });
     }
-    log.info("Monitoring started", { facilityId, cctv: config.cctv.length, sensors: config.sensors.length });
+    log.info("monitoring_started", { facilityId, cctv: config.cctv.length, sensors: config.sensors.length });
     return "running";
   }
 
@@ -443,7 +283,7 @@ export class Observer extends DurableObject<Env> {
       source: "monitor",
       uptimeSec: Math.floor((Date.now() - state.startedAt) / 1000),
     });
-    log.info("Monitoring stopped", { facilityId: state.facilityId });
+    log.info("monitoring_stopped", { facilityId: state.facilityId });
     return "stopped";
   }
 
@@ -492,12 +332,13 @@ export class Observer extends DurableObject<Env> {
       } catch (error) {
         const failures = state.failures + 1;
         const retryAt = now + retryDelayMs(failures);
-        log.error("Monitoring tick failed", { error: String(error), facilityId: state.facilityId, failures });
+        log.error("monitoring_tick_failed", { error, facilityId: state.facilityId, failures });
         next = { ...state, failures, retryAt };
         nextAt = retryAt;
       }
-      // Monitoring may have been stopped while the tick ran.
-      if (await this.ctx.storage.get<MonitorState>(MONITOR_KEY)) {
+      // Monitoring may have been stopped, or stopped and started again, while the tick ran.
+      const current = await this.ctx.storage.get<MonitorState>(MONITOR_KEY);
+      if (current?.startedAt === state.startedAt) {
         await this.ctx.storage.put(MONITOR_KEY, next);
         await this.ctx.storage.put(MONITOR_NEXT_KEY, nextAt);
       }
@@ -530,6 +371,6 @@ export class Observer extends DurableObject<Env> {
       .exec<{ cnt: number }>("SELECT COUNT(*) AS cnt FROM observations")
       .one().cnt;
     await this.cleanupSchedule(remainingCount, now);
-    log.info("Alarm cleanup completed", { expiredCount, remainingCount });
+    log.info("observer_cleanup_completed", { expiredCount, remainingCount });
   }
 }

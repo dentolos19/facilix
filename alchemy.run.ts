@@ -33,18 +33,18 @@ const names = Effect.gen(function* () {
 const secret = (key: string) => Config.Redacted(key);
 
 /** Resources that hold data or state are protected in production, so a replacing edit or a destroy fails at plan time. */
-const protectInProduction = Alchemy.RemovalPolicy.protect(Effect.map(Stack, ({ stage }) => stage === productionStage));
+const protectProduction = Alchemy.RemovalPolicy.protect(Effect.map(Stack, ({ stage }) => stage === productionStage));
 
 export const Database = Effect.gen(function* () {
   const name = yield* names;
   return yield* Cloudflare.D1.Database("Database", { name: name(), migrations: "./migrations" }).pipe(
-    protectInProduction,
+    protectProduction,
   );
 });
 
 export const Bucket = Effect.gen(function* () {
   const name = yield* names;
-  return yield* Cloudflare.R2.Bucket("Bucket", { name: name() }).pipe(protectInProduction);
+  return yield* Cloudflare.R2.Bucket("Bucket", { name: name() }).pipe(protectProduction);
 });
 
 export const App = Cloudflare.Website.Vite(
@@ -85,6 +85,13 @@ export const App = Cloudflare.Website.Vite(
         VITE_VISION_OBJECT_MODEL: secret("VISION_OBJECT_MODEL"),
         VITE_VISION_VEHICLE_MODEL: secret("VISION_VEHICLE_MODEL"),
 
+        // Counts sign-in and sign-up attempts per client IP.
+        AUTH_LIMIT: Cloudflare.RateLimit("AUTH_LIMIT", { namespaceId: 1701, simple: { limit: 10, period: 60 } }),
+        // These cap what one user or facility can spend on OpenRouter: chat requests and layout imports per user, and
+        // CCTV scene analyses per facility. `SCENE_LIMIT` counts only analyses that the sample cache cannot answer.
+        CHAT_LIMIT: Cloudflare.RateLimit("CHAT_LIMIT", { namespaceId: 1702, simple: { limit: 15, period: 60 } }),
+        LAYOUT_LIMIT: Cloudflare.RateLimit("LAYOUT_LIMIT", { namespaceId: 1703, simple: { limit: 5, period: 60 } }),
+        SCENE_LIMIT: Cloudflare.RateLimit("SCENE_LIMIT", { namespaceId: 1704, simple: { limit: 20, period: 60 } }),
         DATABASE: yield* Database,
         BUCKET: yield* Bucket,
         OBSERVER: Cloudflare.DurableObject<Observer>("Observer", { className: "Observer", storage: "sqlite" }),
@@ -98,7 +105,7 @@ export const App = Cloudflare.Website.Vite(
       },
     };
   }),
-).pipe(protectInProduction);
+).pipe(protectProduction);
 
 export type AppEnv = Cloudflare.InferEnv<typeof App>;
 

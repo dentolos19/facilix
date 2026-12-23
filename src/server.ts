@@ -1,6 +1,9 @@
 import handler, { createServerEntry } from "@tanstack/react-start/server-entry";
 import { env } from "cloudflare:workers";
 
+import { secureResponse } from "#/lib/http.server";
+import { connectObserver } from "#/lib/observer.server";
+import { limitAuthRequest } from "#/lib/rate-limit.server";
 import { isSampleAsset } from "#/lib/simulation/cctv";
 
 export { Observer } from "#/lib/bindings/observer";
@@ -9,28 +12,28 @@ export { Pruner } from "#/lib/bindings/pruner";
 
 export default createServerEntry({
   async fetch(request) {
-    const url = new URL(request.url);
-
-    // Intercept Observer DO requests (WebSocket upgrades + plain GET)
-    // path: /api/facility/:id/observer/ws
-    const observerMatch = url.pathname.match(/^\/api\/facility\/([^/]+)\/observer\/ws$/);
-    if (observerMatch) {
-      const [, facilityId] = observerMatch;
-      const stub = env.OBSERVER.getByName(facilityId);
-      return stub.fetch(request);
+    // Development only: `just samples --local` uploads sample objects into the local R2 bucket, which has no S3
+    // endpoint under `alchemy dev`. The production build drops this block.
+    if (import.meta.env.DEV && request.method === "PUT") {
+      const response = await uploadSample(request);
+      if (response) return response;
     }
 
-    // Development only: `just samples --local` uploads sample objects into the
-    // local R2 bucket, which has no S3 endpoint under `alchemy dev`.
-    if (import.meta.env.DEV && url.pathname.startsWith("/api/dev/objects/") && request.method === "PUT") {
-      const key = decodeURIComponent(url.pathname.slice("/api/dev/objects/".length));
-      if (!isSampleAsset(key) || key.includes("..")) return new Response("Forbidden.", { status: 403 });
-      await env.BUCKET.put(key, request.body, {
-        httpMetadata: { contentType: request.headers.get("content-type") ?? "application/octet-stream" },
-      });
-      return new Response(null, { status: 204 });
-    }
-
-    return handler.fetch(request);
+    return secureResponse(
+      (await connectObserver(request, env)) ??
+        (await limitAuthRequest(request, env.AUTH_LIMIT)) ??
+        (await handler.fetch(request)),
+    );
   },
 });
+
+async function uploadSample(request: Request) {
+  const { pathname } = new URL(request.url);
+  if (!pathname.startsWith("/api/dev/objects/")) return;
+  const key = decodeURIComponent(pathname.slice("/api/dev/objects/".length));
+  if (!isSampleAsset(key) || key.includes("..")) return new Response("Forbidden.", { status: 403 });
+  await env.BUCKET.put(key, request.body, {
+    httpMetadata: { contentType: request.headers.get("content-type") ?? "application/octet-stream" },
+  });
+  return new Response(null, { status: 204 });
+}

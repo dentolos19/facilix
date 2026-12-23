@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 
-import { getSession } from "#/lib/auth/guard";
+import { canAccessAsset, getAccess } from "#/lib/auth/guard";
 import { createDatabase, schema } from "#/lib/database";
 import { isSampleAsset } from "#/lib/simulation/cctv";
 import { streamObject } from "#/lib/storage";
@@ -34,9 +34,13 @@ async function streamAsset(id: string, request: Request): Promise<Response> {
     return new Response("Missing asset id.", { status: 400 });
   }
 
-  const session = await getSession(request, env.DATABASE);
-  if (!session) {
+  const access = await getAccess(request, env.DATABASE);
+  if (!access) {
     return new Response("Unauthorized.", { status: 401 });
+  }
+  // Shared samples belong to every facility. Another facility's asset looks the same as one that does not exist.
+  if (!isSampleAsset(id) && !(await canAccessAsset(access, id, env.DATABASE))) {
+    return new Response("Asset not found.", { status: 404 });
   }
 
   const db = createDatabase(env.DATABASE);
@@ -51,12 +55,9 @@ async function streamAsset(id: string, request: Request): Promise<Response> {
   });
 
   if (!response) {
-    // R2 object is missing but D1 row exists — clean up the orphan, unless it is a shared sample.
-    if (!isSampleAsset(record.id)) {
-      await db.delete(schema.asset).where(eq(schema.asset.id, record.id));
-    }
     return new Response("Asset not found.", { status: 404 });
   }
+  if (!response.headers.has("cache-control")) response.headers.set("cache-control", "private, no-cache");
 
   // Serve as attachment download for browser-initiated requests (e.g. images).
   // For <video> elements the content-disposition header is ignored.

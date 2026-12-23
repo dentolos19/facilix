@@ -1,42 +1,23 @@
 import { getRequest } from "@tanstack/react-start/server";
 import { env } from "cloudflare:workers";
-import { and, eq } from "drizzle-orm";
 
-import { getSession } from "#/lib/auth/guard";
-import { createDatabase, schema } from "#/lib/database";
+import { type AccessContext, canAccessFacility, getAccess } from "#/lib/auth/guard";
+import { HttpError } from "#/lib/http.server";
 
-export interface AccessContext {
-  userId: string;
-  isAdmin: boolean;
-}
-
-export async function getAccessContext(): Promise<AccessContext | null> {
-  const request = getRequest();
-  const session = await getSession(request, env.DATABASE);
-  if (!session) return null;
-  const isAdmin = session.user.role === "admin";
-  return { userId: session.user.id, isAdmin };
+export function getAccessContext(): Promise<AccessContext | null> {
+  return getAccess(getRequest(), env.DATABASE);
 }
 
 export async function requireAccessContext(): Promise<AccessContext> {
-  const ctx = await getAccessContext();
-  if (!ctx) throw new Error("Unauthorized");
-  return ctx;
+  const access = await getAccessContext();
+  if (!access) throw new HttpError(401, "Sign in to continue.");
+  return access;
 }
 
 export async function requireFacilityAccess(facilityId: string): Promise<AccessContext> {
-  const ctx = await requireAccessContext();
-  if (ctx.isAdmin) return ctx;
-
-  const db = createDatabase(env.DATABASE);
-  const [member] = await db
-    .select({ userId: schema.facilityMember.userId })
-    .from(schema.facilityMember)
-    .where(and(eq(schema.facilityMember.facilityId, facilityId), eq(schema.facilityMember.userId, ctx.userId)))
-    .limit(1);
-
-  if (!member) {
-    throw new Error("Access denied");
+  const access = await requireAccessContext();
+  if (!(await canAccessFacility(access, facilityId, env.DATABASE))) {
+    throw new HttpError(403, "You do not have access to this facility.");
   }
-  return ctx;
+  return access;
 }

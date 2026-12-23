@@ -13,11 +13,14 @@ export function createTestD1(): { d1: D1Database; sqlite: Database } {
     .sort()) {
     sqlite.exec(readFileSync(join(dir, file), "utf8"));
   }
+  // D1 always enforces foreign keys.
+  sqlite.exec("PRAGMA foreign_keys = ON");
 
   const prepare = (query: string) => {
     let params: Param[] = [];
     const statement = {
       bind(...values: Param[]) {
+        if (values.length > 100) throw new Error("D1_ERROR: too many SQL variables");
         params = values;
         return statement;
       },
@@ -41,7 +44,18 @@ export function createTestD1(): { d1: D1Database; sqlite: Database } {
 
   const d1 = {
     prepare,
-    batch: async (statements: Array<{ all(): Promise<unknown> }>) => Promise.all(statements.map((s) => s.all())),
+    batch: async (statements: Array<{ all(): Promise<unknown> }>) => {
+      sqlite.exec("BEGIN");
+      try {
+        const results = [];
+        for (const statement of statements) results.push(await statement.all());
+        sqlite.exec("COMMIT");
+        return results;
+      } catch (error) {
+        sqlite.exec("ROLLBACK");
+        throw error;
+      }
+    },
     exec: async (query: string) => {
       sqlite.exec(query);
       return { count: 0, duration: 0 };

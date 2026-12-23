@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { env } from "cloudflare:workers";
 
-import { getSession } from "#/lib/auth/guard";
+import { getAccess } from "#/lib/auth/guard";
 import { getSimulationStream, sampleLoopKey } from "#/lib/simulation/cctv";
 import { streamObject } from "#/lib/storage";
 
@@ -10,8 +10,7 @@ export const Route = createFileRoute("/samples/$id")({
   server: {
     handlers: {
       GET: async ({ params, request }) => {
-        const session = await getSession(request, env.DATABASE);
-        if (!session) return new Response("Unauthorized.", { status: 401 });
+        if (!(await getAccess(request, env.DATABASE))) return new Response("Unauthorized.", { status: 401 });
 
         const stream = getSimulationStream(params.id);
         if (!stream) return new Response("Sample not found.", { status: 404 });
