@@ -1,16 +1,21 @@
 import { createFileRoute, Link, Navigate, useNavigate, useSearch } from "@tanstack/react-router";
+import { OctagonAlertIcon } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
 import Loading from "#/components/loading";
 import { Button } from "#/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "#/components/ui/card";
+import { Card, CardContent } from "#/components/ui/card";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "#/components/ui/field";
 import { Input } from "#/components/ui/input";
-import { Label } from "#/components/ui/label";
 import { PlatformTabs } from "#/components/ui/platform-tabs";
+import { Spinner } from "#/components/ui/spinner";
 import { signIn, signUp, useSession } from "#/lib/auth/client";
 
 type AuthMode = "login" | "register";
+
+/** What Better Auth asks for unless told otherwise. */
+const MIN_PASSWORD_LENGTH = 8;
 
 const MODES = [
   { id: "login", label: "Sign In" },
@@ -19,6 +24,9 @@ const MODES = [
 
 export const Route = createFileRoute("/(public)/auth")({
   component: AuthPage,
+  head: ({ match }) => ({
+    meta: [{ title: `${match.search.mode === "register" ? "Sign Up" : "Sign In"} | Facilix` }],
+  }),
   validateSearch: (search: Record<string, unknown>): { mode?: AuthMode } => ({
     mode: search.mode === "register" ? "register" : "login",
   }),
@@ -33,9 +41,17 @@ function AuthPage() {
   if (session) return <Navigate replace to="/dashboard" />;
 
   return (
-    <main className="flex min-h-dvh items-center justify-center p-4">
+    <main className="flex min-h-dvh flex-col items-center justify-center gap-6 p-4">
+      <Link
+        className="flex min-h-11 items-center gap-2 px-2 text-base font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        to="/"
+      >
+        <img alt="" className="size-7" height={28} src="/icon.png" width={28} />
+        Facilix
+      </Link>
       <Card className="w-full max-w-sm pt-0">
         <PlatformTabs
+          label="Account"
           activeTab={mode}
           onChange={(value) => navigate({ to: "/auth", search: { mode: value }, replace: true })}
           tabs={MODES}
@@ -78,20 +94,15 @@ function AuthForm({ mode }: { mode: AuthMode }) {
   }
 
   return (
-    <>
-      <CardHeader className="text-center">
-        <CardTitle className="text-2xl">
-          <h1>{isRegistering ? "Sign Up" : "Sign In"}</h1>
-        </CardTitle>
-        <CardDescription>
-          {isRegistering ? "Fill in your details to get started." : "Enter your credentials to continue."}
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
-          {isRegistering && (
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="name">Name</Label>
+    <CardContent className="flex flex-col gap-5">
+      <h1 className="font-heading text-xl font-semibold">
+        {isRegistering ? "Create Your Account" : "Sign In to Facilix"}
+      </h1>
+      <form onSubmit={handleSubmit}>
+        <FieldGroup>
+          {isRegistering ? (
+            <Field>
+              <FieldLabel htmlFor="name">Name</FieldLabel>
               <Input
                 autoComplete="name"
                 id="name"
@@ -99,10 +110,10 @@ function AuthForm({ mode }: { mode: AuthMode }) {
                 required
                 value={name}
               />
-            </div>
-          )}
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="email">Email</Label>
+            </Field>
+          ) : null}
+          <Field>
+            <FieldLabel htmlFor="email">Email</FieldLabel>
             <Input
               aria-describedby={errorId}
               autoComplete="email"
@@ -113,40 +124,46 @@ function AuthForm({ mode }: { mode: AuthMode }) {
               type="email"
               value={email}
             />
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="password">Password</Label>
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="password">Password</FieldLabel>
             <Input
-              aria-describedby={errorId}
+              aria-describedby={[isRegistering && "password-hint", errorId].filter(Boolean).join(" ") || undefined}
               autoComplete={isRegistering ? "new-password" : "current-password"}
               id="password"
-              minLength={isRegistering ? 8 : undefined}
+              minLength={isRegistering ? MIN_PASSWORD_LENGTH : undefined}
               onChange={(event) => setPassword(event.target.value)}
               required
               type="password"
               value={password}
             />
-          </div>
-          {error && (
-            <p className="bg-destructive/10 px-3 py-2 text-sm text-destructive" id="auth-error" role="alert">
+            {isRegistering ? (
+              <FieldDescription id="password-hint">At least {MIN_PASSWORD_LENGTH} characters.</FieldDescription>
+            ) : null}
+          </Field>
+          {error ? (
+            <p className="flex gap-2 bg-destructive/10 px-3 py-2 text-sm text-destructive" id="auth-error" role="alert">
+              <OctagonAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
               {error}
             </p>
-          )}
-          <Button disabled={isPending} type="submit">
-            {isRegistering ? (isPending ? "Signing Up…" : "Sign Up") : isPending ? "Signing In…" : "Sign In"}
+          ) : null}
+          <Button disabled={isPending} size="lg" type="submit">
+            {isPending ? <Spinner aria-hidden data-icon="inline-start" /> : null}
+            {isRegistering ? (isPending ? "Creating Your Account…" : "Sign Up") : isPending ? "Signing In…" : "Sign In"}
           </Button>
-          <p className="text-center text-sm text-muted-foreground">
-            {isRegistering ? "Already have an account?" : "Don't have an account?"}{" "}
-            <Link
-              className="underline underline-offset-2"
-              search={{ mode: isRegistering ? "login" : "register" }}
-              to="/auth"
-            >
-              {isRegistering ? "Sign In" : "Sign Up"}
-            </Link>
-          </p>
-        </form>
-      </CardContent>
-    </>
+        </FieldGroup>
+      </form>
+      <p className="text-center text-sm text-muted-foreground">
+        {isRegistering ? "Already have an account?" : "No account yet?"}{" "}
+        <Link
+          className="-my-3 inline-block py-3 text-foreground underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          replace
+          search={{ mode: isRegistering ? "login" : "register" }}
+          to="/auth"
+        >
+          {isRegistering ? "Sign In" : "Sign Up"}
+        </Link>
+      </p>
+    </CardContent>
   );
 }

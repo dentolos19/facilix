@@ -1,108 +1,67 @@
 "use client";
 
 import { createFileRoute, Link } from "@tanstack/react-router";
-import {
-  AlertTriangleIcon,
-  ArrowUpRightIcon,
-  Building2Icon,
-  HeartPulseIcon,
-  MapPinnedIcon,
-  MonitorCheckIcon,
-} from "lucide-react";
+import { Building2Icon, HeartPulseIcon, MonitorCheckIcon, TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
-import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts";
 
-import { Button } from "#/components/ui/button";
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "#/components/ui/card";
-import { type ChartConfig, ChartContainer, ChartTooltip, ChartTooltipContent } from "#/components/ui/chart";
+import { AlertItem } from "#/components/alert-item";
+import { EventChart } from "#/components/event-chart";
+import { MetricCard } from "#/components/metric-card";
+import { FACILITY_STATUS, StatusBadge } from "#/components/status-indicator";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "#/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#/components/ui/table";
-import type { AnalyticsTimeRange, EventBucket } from "#/lib/functions/analytics";
+import { formatCount, formatRelative } from "#/lib/format";
+import type { AnalyticsTimeRange } from "#/lib/functions/analytics";
 
 import { PlatformPageHeader } from "./-components/platform-page-header";
 import {
-  ChartEmpty,
+  AllClear,
+  collectAlerts,
+  countEvents,
   DashboardControls,
-  FacilityStatus,
-  formatChartTime,
-  formatTimestamp,
-  MetricCard,
   PortfolioEmpty,
   PortfolioError,
   PortfolioLoading,
   RANGE_LABELS,
-  SeverityBadge,
+  RefreshError,
+  sumBy,
 } from "./-components/portfolio-dashboard-shared";
-import { type PortfolioFacility, usePortfolioAnalytics } from "./-components/use-portfolio-analytics";
+import { usePortfolioAnalytics } from "./-components/use-portfolio-analytics";
 
 export const Route = createFileRoute("/(platform)/(dashboard)/overview")({
   component: RouteComponent,
+  head: () => ({ meta: [{ title: "Overview | Facilix" }] }),
 });
 
-const eventChartConfig = {
-  info: { label: "Information", color: "var(--chart-1)" },
-  warn: { label: "Warning", color: "var(--chart-4)" },
-  error: { label: "Critical", color: "var(--chart-3)" },
-} satisfies ChartConfig;
-
-const STATUS_PRIORITY = { critical: 0, attention: 1, normal: 2 } as const;
-
-function aggregateEventBuckets(facilities: PortfolioFacility[]) {
-  const buckets = new Map<string, EventBucket>();
-
-  for (const { analytics } of facilities) {
-    for (const bucket of analytics.eventBuckets) {
-      const current = buckets.get(bucket.time) ?? { time: bucket.time, info: 0, warn: 0, error: 0 };
-      current.info += bucket.info;
-      current.warn += bucket.warn;
-      current.error += bucket.error;
-      buckets.set(bucket.time, current);
-    }
-  }
-
-  return Array.from(buckets.values()).sort((a, b) => a.time.localeCompare(b.time));
-}
-
-function getSeverityCount(facility: PortfolioFacility, severity: string) {
-  return facility.analytics.eventCounts.find((item) => item.severity === severity)?.count ?? 0;
-}
+const STATUS_PRIORITY = { critical: 0, attention: 1, unknown: 2, normal: 3 } as const;
+const QUEUE_LENGTH = 6;
 
 function RouteComponent() {
   const [range, setRange] = useState<AnalyticsTimeRange>("24h");
   const { facilities, isLoading, isRefreshing, error, lastUpdated, refresh } = usePortfolioAnalytics(range);
 
-  const totalDevices = facilities.reduce((total, item) => total + item.analytics.totalDevices, 0);
-  const onlineDevices = facilities.reduce((total, item) => total + item.analytics.onlineDevices, 0);
-  const totalZones = facilities.reduce((total, item) => total + item.analytics.zoneCount, 0);
-  const normalFacilities = facilities.filter((item) => item.analytics.overallStatus === "normal").length;
-  const priorityEvents = facilities.reduce(
-    (total, item) => total + getSeverityCount(item, "warn") + getSeverityCount(item, "error"),
-    0,
-  );
-  const averageHealth = facilities.length
-    ? Math.round(facilities.reduce((total, item) => total + item.analytics.healthScore, 0) / facilities.length)
-    : 0;
-  const eventBuckets = aggregateEventBuckets(facilities);
+  const rangeLabel = RANGE_LABELS[range].toLowerCase();
+  const monitoredDevices = sumBy(facilities, ({ analytics }) => analytics.monitoredDevices);
+  const onlineDevices = sumBy(facilities, ({ analytics }) => analytics.onlineDevices);
+  const totalZones = sumBy(facilities, ({ analytics }) => analytics.zoneCount);
+  const criticalEvents = sumBy(facilities, ({ analytics }) => countEvents(analytics, "error"));
+  const warnings = sumBy(facilities, ({ analytics }) => countEvents(analytics, "warn"));
+  const needAttention = facilities.filter(
+    ({ analytics }) => analytics.overallStatus === "critical" || analytics.overallStatus === "attention",
+  ).length;
+  const scores = facilities.flatMap(({ analytics }) => analytics.healthScore ?? []);
+  const averageHealth = scores.length ? Math.round(sumBy(scores, (score) => score) / scores.length) : null;
+
+  const alerts = collectAlerts(facilities);
   const rankedFacilities = [...facilities].sort(
     (a, b) =>
       STATUS_PRIORITY[a.analytics.overallStatus] - STATUS_PRIORITY[b.analytics.overallStatus] ||
-      a.analytics.healthScore - b.analytics.healthScore,
+      (a.analytics.healthScore ?? 100) - (b.analytics.healthScore ?? 100),
   );
-  const recentPriorityEvents = facilities
-    .flatMap(({ facility, analytics }) =>
-      analytics.recentAlerts
-        .filter((alert) => alert.severity === "warn" || alert.severity === "error")
-        .map((alert) => ({ ...alert, facilityId: facility.id, facilityName: facility.name })),
-    )
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-    .slice(0, 5);
 
   return (
-    <div className="flex flex-1 flex-col gap-6 p-4 sm:p-6">
-      <PlatformPageHeader
-        className="flex-col items-stretch sm:flex-row sm:items-center"
-        description="Portfolio health, device coverage, and activity across your facilities."
-        title="Overview"
-      >
+    <div className="flex flex-1 flex-col gap-4 p-4 sm:gap-6 sm:p-6">
+      <PlatformPageHeader description="What needs attention across your facilities." title="Overview">
         <DashboardControls
           isRefreshing={isRefreshing}
           lastUpdated={lastUpdated}
@@ -120,196 +79,146 @@ function RouteComponent() {
         <PortfolioEmpty />
       ) : (
         <>
-          {error ? <p className="text-xs text-destructive">Refresh failed: {error}</p> : null}
+          {error ? <RefreshError message={error} /> : null}
 
-          <section aria-label="Portfolio metrics" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <section aria-label="Summary" className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
             <MetricCard
-              detail={`${normalFacilities} of ${facilities.length} facilities operating normally`}
-              icon={HeartPulseIcon}
-              label="Portfolio Health"
-              value={`${averageHealth}%`}
-            />
-            <MetricCard
-              detail={`${totalDevices - onlineDevices} devices need attention`}
-              icon={MonitorCheckIcon}
-              label="Device Availability"
-              value={`${onlineDevices} / ${totalDevices}`}
-            />
-            <MetricCard
-              detail={`${RANGE_LABELS[range].toLowerCase()} across all facilities`}
-              icon={AlertTriangleIcon}
-              label="Priority Events"
-              value={priorityEvents.toLocaleString()}
-            />
-            <MetricCard
-              detail={`${totalZones} monitored zones`}
+              detail={needAttention ? `${needAttention} need attention` : `${formatCount(totalZones, "zone")} in total`}
               icon={Building2Icon}
-              label="Facilities in Scope"
+              label="Facilities"
+              tone={needAttention ? "warning" : "neutral"}
               value={facilities.length.toLocaleString()}
+            />
+            <MetricCard
+              detail={
+                onlineDevices === monitoredDevices
+                  ? "All sending data"
+                  : `${formatCount(monitoredDevices - onlineDevices, "device")} not sending data`
+              }
+              icon={MonitorCheckIcon}
+              label="Devices Reporting"
+              tone={onlineDevices === monitoredDevices ? "neutral" : "warning"}
+              value={`${onlineDevices} / ${monitoredDevices}`}
+            />
+            <MetricCard
+              detail={`${formatCount(warnings, "warning")}, ${rangeLabel}`}
+              icon={TriangleAlertIcon}
+              label="Critical Events"
+              tone={criticalEvents ? "critical" : "neutral"}
+              value={criticalEvents.toLocaleString()}
+            />
+            <MetricCard
+              detail={averageHealth === null ? "No device is reporting" : "Average of reporting facilities"}
+              icon={HeartPulseIcon}
+              label="Health Score"
+              value={averageHealth === null ? "–" : `${averageHealth}%`}
             />
           </section>
 
-          <section className="grid gap-4 lg:grid-cols-3">
-            <Card className="lg:col-span-2">
+          <section className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:gap-6 xl:grid-cols-2">
+            <Card className="pb-0">
               <CardHeader>
-                <CardTitle>Operational Event Volume</CardTitle>
+                <CardTitle>Needs Attention</CardTitle>
+                <CardDescription>Newest critical events and warnings, {rangeLabel}.</CardDescription>
+              </CardHeader>
+              {alerts.length === 0 ? (
+                <AllClear
+                  description={`No critical events or warnings, ${rangeLabel}.`}
+                  title="Nothing needs attention"
+                />
+              ) : (
+                <ul className="divide-y border-t">
+                  {alerts.slice(0, QUEUE_LENGTH).map((alert) => (
+                    <li key={alert.id}>
+                      <AlertItem alert={alert} facilityId={alert.facilityId} facilityName={alert.facilityName} />
+                    </li>
+                  ))}
+                  {alerts.length > QUEUE_LENGTH ? (
+                    <li>
+                      <Link
+                        className="flex min-h-11 items-center justify-center font-medium outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                        to="/security"
+                      >
+                        View All Alerts
+                      </Link>
+                    </li>
+                  ) : null}
+                </ul>
+              )}
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Events by Severity</CardTitle>
                 <CardDescription>
-                  All facility events grouped by severity for {RANGE_LABELS[range].toLowerCase()}.
+                  {range === "24h" ? "Per hour" : "Per day"}, {rangeLabel}.
                 </CardDescription>
               </CardHeader>
               <CardContent>
-                <div className="h-64">
-                  {eventBuckets.length === 0 ? (
-                    <ChartEmpty />
-                  ) : (
-                    <ChartContainer className="h-full min-h-64 w-full" config={eventChartConfig}>
-                      <AreaChart
-                        accessibilityLayer
-                        data={eventBuckets}
-                        margin={{ top: 8, right: 8, left: -16, bottom: 0 }}
-                      >
-                        <defs>
-                          {(["info", "warn", "error"] as const).map((key) => (
-                            <linearGradient id={`overview-${key}`} key={key} x1="0" x2="0" y1="0" y2="1">
-                              <stop offset="5%" stopColor={`var(--color-${key})`} stopOpacity={0.28} />
-                              <stop offset="95%" stopColor={`var(--color-${key})`} stopOpacity={0.02} />
-                            </linearGradient>
-                          ))}
-                        </defs>
-                        <CartesianGrid vertical={false} />
-                        <XAxis
-                          axisLine={false}
-                          dataKey="time"
-                          tickFormatter={(value) => formatChartTime(value, range)}
-                          tickLine={false}
-                          tickMargin={8}
-                        />
-                        <YAxis allowDecimals={false} axisLine={false} tickLine={false} tickMargin={8} />
-                        <ChartTooltip
-                          content={<ChartTooltipContent />}
-                          labelFormatter={(value) => formatChartTime(String(value), range)}
-                        />
-                        {(["info", "warn", "error"] as const).map((key) => (
-                          <Area
-                            dataKey={key}
-                            fill={`url(#overview-${key})`}
-                            key={key}
-                            stackId="events"
-                            stroke={`var(--color-${key})`}
-                            strokeWidth={1.5}
-                            type="monotone"
-                          />
-                        ))}
-                      </AreaChart>
-                    </ChartContainer>
-                  )}
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <CardTitle>Attention Queue</CardTitle>
-                <CardDescription>Latest warnings and critical events across the portfolio.</CardDescription>
-              </CardHeader>
-              <CardContent className="flex flex-col gap-1">
-                {recentPriorityEvents.length === 0 ? (
-                  <div className="flex min-h-48 flex-col items-center justify-center gap-2 text-center">
-                    <HeartPulseIcon className="size-5 text-emerald-500" />
-                    <p className="font-medium">No priority events</p>
-                    <p className="max-w-52 text-[10px] text-muted-foreground">
-                      All recent facility events are informational.
-                    </p>
-                  </div>
-                ) : (
-                  recentPriorityEvents.map((event) => (
-                    <Link
-                      className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 px-2 py-2 outline-none hover:bg-muted/50 focus-visible:ring-1 focus-visible:ring-ring"
-                      key={event.id}
-                      params={{ id: event.facilityId }}
-                      search={{ tab: "logs" }}
-                      to="/manage/$id"
-                    >
-                      <SeverityBadge severity={event.severity} />
-                      <span className="truncate font-medium">{event.message}</span>
-                      <span className="col-start-2 truncate text-[10px] text-muted-foreground">
-                        {event.facilityName} · {formatTimestamp(event.createdAt)}
-                      </span>
-                    </Link>
-                  ))
-                )}
+                <EventChart buckets={facilities.flatMap(({ analytics }) => analytics.eventBuckets)} range={range} />
               </CardContent>
             </Card>
           </section>
 
-          <section>
-            <Card>
-              <CardHeader>
-                <CardTitle>Facility Readiness</CardTitle>
-                <CardDescription>Health, coverage, and current activity for every facility in scope.</CardDescription>
-                <CardAction className="flex items-center gap-1 text-[10px] text-muted-foreground">
-                  <MapPinnedIcon className="size-3.5" />
-                  {totalZones} zones
-                </CardAction>
-              </CardHeader>
-              <CardContent>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Facility</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead className="text-right">Health</TableHead>
-                      <TableHead className="hidden text-right sm:table-cell">Devices</TableHead>
-                      <TableHead className="hidden text-right md:table-cell">Priority Events</TableHead>
-                      <TableHead className="hidden lg:table-cell">Latest Activity</TableHead>
-                      <TableHead className="w-10">
-                        <span className="sr-only">Open</span>
-                      </TableHead>
+          <Card className="pb-0">
+            <CardHeader>
+              <CardTitle>Facilities</CardTitle>
+              <CardDescription>Most urgent first.</CardDescription>
+            </CardHeader>
+            <Table className="border-t text-sm">
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="pl-4">Facility</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="hidden text-right md:table-cell">Health</TableHead>
+                  <TableHead className="hidden text-right sm:table-cell">Reporting</TableHead>
+                  <TableHead className="hidden text-right sm:table-cell">Critical</TableHead>
+                  <TableHead className="hidden text-right md:table-cell">Warnings</TableHead>
+                  <TableHead className="hidden pr-4 lg:table-cell">Latest Event</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rankedFacilities.map(({ facility, analytics }) => {
+                  const latestEvent = analytics.recentAlerts[0];
+                  const reporting = `${analytics.onlineDevices} / ${analytics.monitoredDevices}`;
+                  return (
+                    <TableRow className="relative h-12" key={facility.id}>
+                      <TableCell className="pl-4 whitespace-normal">
+                        <Link
+                          className="font-medium outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
+                          params={{ id: facility.id }}
+                          to="/manage/$id"
+                        >
+                          {facility.name}
+                        </Link>
+                        <span className="block text-xs text-muted-foreground sm:hidden">
+                          {reporting} reporting, {countEvents(analytics, "error")} critical
+                        </span>
+                      </TableCell>
+                      <TableCell>
+                        <StatusBadge style={FACILITY_STATUS[analytics.overallStatus]} />
+                      </TableCell>
+                      <TableCell className="hidden text-right font-mono tabular-nums md:table-cell">
+                        {analytics.healthScore === null ? "–" : `${analytics.healthScore}%`}
+                      </TableCell>
+                      <TableCell className="hidden text-right font-mono tabular-nums sm:table-cell">
+                        {reporting}
+                      </TableCell>
+                      <TableCell className="hidden text-right font-mono tabular-nums sm:table-cell">
+                        {countEvents(analytics, "error")}
+                      </TableCell>
+                      <TableCell className="hidden text-right font-mono tabular-nums md:table-cell">
+                        {countEvents(analytics, "warn")}
+                      </TableCell>
+                      <TableCell className="hidden pr-4 text-muted-foreground lg:table-cell">
+                        {latestEvent ? formatRelative(latestEvent.createdAt) : "None"}
+                      </TableCell>
                     </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {rankedFacilities.map(({ facility, analytics }) => {
-                      const latestEvent = analytics.recentAlerts[0];
-                      const facilityPriorityEvents =
-                        getSeverityCount({ facility, analytics }, "warn") +
-                        getSeverityCount({ facility, analytics }, "error");
-
-                      return (
-                        <TableRow key={facility.id}>
-                          <TableCell className="font-medium">{facility.name}</TableCell>
-                          <TableCell>
-                            <FacilityStatus status={analytics.overallStatus} />
-                          </TableCell>
-                          <TableCell className="text-right font-mono tabular-nums">{analytics.healthScore}%</TableCell>
-                          <TableCell className="hidden text-right tabular-nums sm:table-cell">
-                            {analytics.onlineDevices} / {analytics.totalDevices}
-                          </TableCell>
-                          <TableCell className="hidden text-right tabular-nums md:table-cell">
-                            {facilityPriorityEvents}
-                          </TableCell>
-                          <TableCell className="hidden text-muted-foreground lg:table-cell">
-                            {latestEvent ? formatTimestamp(latestEvent.createdAt) : "No Activity"}
-                          </TableCell>
-                          <TableCell>
-                            <Button
-                              aria-label={`Open ${facility.name} analytics`}
-                              asChild
-                              size="icon-xs"
-                              variant="ghost"
-                            >
-                              <Link params={{ id: facility.id }} to="/manage/$id">
-                                <ArrowUpRightIcon />
-                              </Link>
-                            </Button>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                  </TableBody>
-                </Table>
-              </CardContent>
-            </Card>
-          </section>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </Card>
         </>
       )}
     </div>

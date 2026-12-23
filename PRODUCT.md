@@ -270,7 +270,7 @@ This helps management understand recurring issues and improve factory operations
 
 ## Out of Scope
 
-- HTTP push ingestion for sensors is not implemented. The properties panel offers an `HTTP Push / Ingest` data source and shows an ingest endpoint, but no route accepts pushed readings, and the monitor reports such sensors as `push_only` without polling them.
+- HTTP push ingestion for sensors is not implemented. The editor lists `HTTP Push` as not available yet and does not let anyone choose it, because no route accepts pushed readings. The monitor reports a sensor that was saved with it earlier as `push_only` without polling it.
 - Real RTSP or RTMP cameras are not supported. Every camera plays a simulated stream from a sample video. Real cameras would push to a Cloudflare Stream live input, or to an on-site recorder, and the processor would read each segment's frames from it. See [0003](docs/decisions/0003-cloudflare-media-services.md).
 
 ## Expected Outcomes

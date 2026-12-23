@@ -1,14 +1,17 @@
 "use client";
 
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { CircleAlertIcon, RefreshCwIcon, WorkflowIcon } from "lucide-react";
-import { startTransition, useCallback, useEffect, useState } from "react";
+import { createFileRoute } from "@tanstack/react-router";
+import { CircleCheckIcon, Loader2Icon, OctagonXIcon, RefreshCwIcon, WorkflowIcon } from "lucide-react";
+import { startTransition, useCallback, useEffect, useRef, useState } from "react";
 
+import { MetricCard } from "#/components/metric-card";
+import { ProcessList } from "#/components/process-list";
+import { PROCESS_STATUS } from "#/components/status-indicator";
 import { Button } from "#/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "#/components/ui/card";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "#/components/ui/empty";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
 import { Skeleton } from "#/components/ui/skeleton";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#/components/ui/table";
 import { getFacilities } from "#/lib/functions/facility";
 import {
   type FacilityProcessRow,
@@ -16,49 +19,18 @@ import {
   getAccessibleFacilityProcesses,
   PROCESS_STATUSES,
 } from "#/lib/functions/facility-processes";
+import { isProcessActive } from "#/lib/monitoring/process-steps";
+import { cn } from "#/lib/utils";
 
 import { PlatformPageHeader } from "./-components/platform-page-header";
+import { PortfolioError, RefreshError } from "./-components/portfolio-dashboard-shared";
 
 export const Route = createFileRoute("/(platform)/(dashboard)/workflows")({
   component: Page,
+  head: () => ({ meta: [{ title: "Workflows | Facilix" }] }),
 });
 
-const ACTIVE_STATUSES = new Set<FacilityProcessStatus>(["queued", "running", "waiting", "paused"]);
-
-const STATUS_STYLES: Record<FacilityProcessStatus, string> = {
-  queued: "bg-sky-500/10 text-sky-700 dark:text-sky-300",
-  running: "bg-blue-500/10 text-blue-700 dark:text-blue-300",
-  waiting: "bg-amber-500/10 text-amber-700 dark:text-amber-300",
-  paused: "bg-slate-500/10 text-slate-700 dark:text-slate-300",
-  errored: "bg-destructive/10 text-destructive",
-  terminated: "bg-muted text-muted-foreground",
-  complete: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
-  unknown: "bg-muted text-muted-foreground",
-};
-
-function statusLabel(status: FacilityProcessStatus) {
-  return status === "complete" ? "Completed" : `${status.charAt(0).toUpperCase()}${status.slice(1)}`;
-}
-
-function formatTime(value: Date | null) {
-  return value ? new Date(value).toLocaleString() : "Not started";
-}
-
-function formatDuration(process: FacilityProcessRow) {
-  const start = process.startedAt ? new Date(process.startedAt).getTime() : new Date(process.createdAt).getTime();
-  const end = process.completedAt ? new Date(process.completedAt).getTime() : Date.now();
-  const seconds = Math.max(0, Math.round((end - start) / 1000));
-  if (seconds < 60) return `${seconds}s`;
-  return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
-}
-
-function ProcessStatus({ status }: { status: FacilityProcessStatus }) {
-  return (
-    <span className={`inline-flex rounded px-2 py-0.5 text-[10px] font-medium ${STATUS_STYLES[status]}`}>
-      {statusLabel(status)}
-    </span>
-  );
-}
+const REFRESH_INTERVAL_MS = 5000;
 
 function Page() {
   const [processes, setProcesses] = useState<FacilityProcessRow[]>([]);
@@ -68,11 +40,18 @@ function Page() {
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const activeCount = processes.filter((process) => ACTIVE_STATUSES.has(process.status)).length;
+  const requestId = useRef(0);
+
+  const count = (isMatch: (status: FacilityProcessStatus) => boolean) =>
+    processes.filter((process) => isMatch(process.status)).length;
+  const activeCount = count(isProcessActive);
+  const failedCount = count((value) => value === "errored");
   const hasActiveProcesses = activeCount > 0;
+  const isFiltered = facilityId !== "all" || status !== "all";
 
   const loadProcesses = useCallback(
     async (refresh = false) => {
+      const currentRequest = ++requestId.current;
       if (refresh) setIsRefreshing(true);
       else setIsLoading(true);
       setError(null);
@@ -83,12 +62,15 @@ function Page() {
             status: status === "all" ? undefined : status,
           },
         });
-        startTransition(() => setProcesses(data as FacilityProcessRow[]));
+        // A slow answer for an earlier filter never replaces the current one.
+        if (currentRequest === requestId.current) startTransition(() => setProcesses(data as FacilityProcessRow[]));
       } catch {
-        setError("Unable to load workflow processes.");
+        if (currentRequest === requestId.current) setError("Unable to load the workflows. Please try again.");
       } finally {
-        setIsLoading(false);
-        setIsRefreshing(false);
+        if (currentRequest === requestId.current) {
+          setIsLoading(false);
+          setIsRefreshing(false);
+        }
       }
     },
     [facilityId, status],
@@ -112,167 +94,117 @@ function Page() {
 
   useEffect(() => {
     if (!hasActiveProcesses) return;
-    const interval = window.setInterval(() => void loadProcesses(true), 5_000);
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible") void loadProcesses(true);
+    }, REFRESH_INTERVAL_MS);
     return () => window.clearInterval(interval);
   }, [hasActiveProcesses, loadProcesses]);
 
   return (
-    <div className="flex flex-1 flex-col gap-6 p-4 sm:p-6">
-      <PlatformPageHeader description="CCTV segment processing across facilities you belong to" title="Workflows">
+    <div className="flex flex-1 flex-col gap-4 p-4 sm:gap-6 sm:p-6">
+      <PlatformPageHeader description="How each CCTV recording was analyzed." title="Workflows">
         <Button disabled={isRefreshing} onClick={() => void loadProcesses(true)} size="sm" variant="outline">
-          <RefreshCwIcon className={isRefreshing ? "animate-spin" : ""} />
+          <RefreshCwIcon className={cn(isRefreshing && "animate-spin")} data-icon="inline-start" />
           Refresh
         </Button>
       </PlatformPageHeader>
 
-      <section aria-label="Workflow summary" className="grid gap-4 sm:grid-cols-3">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Active</CardDescription>
-            <CardTitle className="text-3xl tabular-nums">{activeCount}</CardTitle>
-          </CardHeader>
-          <CardContent className="text-xs text-muted-foreground">Queued, running, waiting, or paused.</CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Completed</CardDescription>
-            <CardTitle className="text-3xl tabular-nums">
-              {processes.filter((process) => process.status === "complete").length}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="text-xs text-muted-foreground">Loaded in the current filter.</CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Needs Attention</CardDescription>
-            <CardTitle className="text-3xl tabular-nums">
-              {processes.filter((process) => process.status === "errored").length}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="text-xs text-muted-foreground">
-            Processes that Cloudflare reported as errored.
-          </CardContent>
-        </Card>
-      </section>
+      {error && processes.length === 0 ? (
+        <PortfolioError message={error} onRetry={() => void loadProcesses()} />
+      ) : (
+        <>
+          {error ? <RefreshError message={error} /> : null}
 
-      <Card>
-        <CardHeader className="gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <CardTitle>Process History</CardTitle>
-            <CardDescription>Live status refreshes every five seconds while processes are active.</CardDescription>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Select onValueChange={setFacilityId} value={facilityId}>
-              <SelectTrigger className="w-44">
-                <SelectValue placeholder="All Facilities" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Facilities</SelectItem>
-                {facilities.map(({ id, name }) => (
-                  <SelectItem key={id} value={id}>
-                    {name}
-                  </SelectItem>
+          <section aria-label="Summary" className="grid grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))] gap-3 sm:gap-4">
+            <MetricCard
+              detail="Queued or running"
+              icon={Loader2Icon}
+              label="Active"
+              tone={activeCount ? "info" : "neutral"}
+              value={activeCount.toLocaleString()}
+            />
+            <MetricCard
+              detail="Did not finish"
+              icon={OctagonXIcon}
+              label="Failed"
+              tone={failedCount ? "critical" : "neutral"}
+              value={failedCount.toLocaleString()}
+            />
+            <MetricCard
+              detail="Analyzed"
+              icon={CircleCheckIcon}
+              label="Complete"
+              value={count((value) => value === "complete").toLocaleString()}
+            />
+          </section>
+
+          <Card className="pb-0">
+            <CardHeader className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <CardTitle>Recordings</CardTitle>
+                <CardDescription>
+                  {hasActiveProcesses ? "Newest first. Updates every five seconds." : "Newest first."}
+                </CardDescription>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Select onValueChange={setFacilityId} value={facilityId}>
+                  <SelectTrigger aria-label="Facility" className="max-w-52">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      <SelectItem value="all">All Facilities</SelectItem>
+                      {facilities.map(({ id, name }) => (
+                        <SelectItem key={id} value={id}>
+                          {name}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+                <Select onValueChange={(value) => setStatus(value as FacilityProcessStatus | "all")} value={status}>
+                  <SelectTrigger aria-label="Status">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      <SelectItem value="all">All Statuses</SelectItem>
+                      {PROCESS_STATUSES.map((item) => (
+                        <SelectItem key={item} value={item}>
+                          {PROCESS_STATUS[item].label}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              </div>
+            </CardHeader>
+            {isLoading ? (
+              <CardContent className="flex flex-col gap-3 pb-4">
+                {Array.from({ length: 4 }, (_, index) => (
+                  <Skeleton className="h-12 w-full" key={index} />
                 ))}
-              </SelectContent>
-            </Select>
-            <Select onValueChange={(value) => setStatus(value as FacilityProcessStatus | "all")} value={status}>
-              <SelectTrigger className="w-36">
-                <SelectValue placeholder="All Statuses" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Statuses</SelectItem>
-                {PROCESS_STATUSES.map((item) => (
-                  <SelectItem key={item} value={item}>
-                    {statusLabel(item)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        </CardHeader>
-        <CardContent className="p-0">
-          {error ? <p className="px-6 py-4 text-sm text-destructive">{error}</p> : null}
-          {isLoading ? (
-            <div className="space-y-3 p-6">
-              {Array.from({ length: 4 }, (_, index) => (
-                <Skeleton className="h-11 w-full" key={index} />
-              ))}
-            </div>
-          ) : processes.length === 0 ? (
-            <div className="flex min-h-56 flex-col items-center justify-center gap-2 text-center text-muted-foreground">
-              <WorkflowIcon className="size-6" />
-              <p className="font-medium">No workflow processes found.</p>
-              <p className="max-w-sm text-xs">New CCTV video segments will appear here when processing starts.</p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Facility</TableHead>
-                    <TableHead>Device</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Step</TableHead>
-                    <TableHead>Started</TableHead>
-                    <TableHead>Duration</TableHead>
-                    <TableHead className="w-20">Details</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {processes.map((process) => (
-                    <TableRow key={process.id}>
-                      <TableCell>
-                        <Link
-                          className="font-medium hover:underline"
-                          params={{ id: process.facilityId }}
-                          to="/facility/$id"
-                        >
-                          {process.facilityName}
-                        </Link>
-                      </TableCell>
-                      <TableCell>{process.deviceName}</TableCell>
-                      <TableCell>
-                        <ProcessStatus status={process.status} />
-                      </TableCell>
-                      <TableCell className="font-mono text-xs">
-                        {process.step ?? "Queued"}
-                        {process.attempt ? ` (${process.attempt})` : ""}
-                      </TableCell>
-                      <TableCell className="text-xs text-muted-foreground">{formatTime(process.startedAt)}</TableCell>
-                      <TableCell className="text-xs text-muted-foreground">{formatDuration(process)}</TableCell>
-                      <TableCell>
-                        {process.error || process.output ? (
-                          <details className="text-xs">
-                            <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
-                              View
-                            </summary>
-                            {process.error ? (
-                              <p className="mt-2 max-w-72 text-destructive">{process.error.message}</p>
-                            ) : null}
-                            {process.output ? (
-                              <pre className="mt-2 max-w-72 overflow-auto bg-muted p-2 text-[10px] leading-relaxed">
-                                {JSON.stringify(process.output, null, 2)}
-                              </pre>
-                            ) : null}
-                          </details>
-                        ) : null}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-          {processes.some((process) => process.error) ? (
-            <div className="border-t px-6 py-3 text-xs">
-              <p className="flex items-center gap-2 font-medium">
-                <CircleAlertIcon className="size-3.5 text-destructive" /> Error details are retained with each process
-                record.
-              </p>
-            </div>
-          ) : null}
-        </CardContent>
-      </Card>
+              </CardContent>
+            ) : processes.length === 0 ? (
+              <Empty className="min-h-56 border-t">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <WorkflowIcon />
+                  </EmptyMedia>
+                  <EmptyTitle>{isFiltered ? "No Matching Recordings" : "No Recordings Yet"}</EmptyTitle>
+                  <EmptyDescription>
+                    {isFiltered
+                      ? "Choose another facility or status."
+                      : "Start monitoring a facility that has a camera. Its recordings appear here."}
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            ) : (
+              <ProcessList processes={processes} showFacility />
+            )}
+          </Card>
+        </>
+      )}
     </div>
   );
 }

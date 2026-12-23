@@ -5,6 +5,8 @@ import { type AnalyticsTimeRange, type FacilityAnalytics, getFacilityAnalytics }
 import { type FacilityRow, getFacilities } from "#/lib/functions/facility";
 import { getShowAllFacilitiesPreference } from "#/lib/preferences";
 
+const REFRESH_INTERVAL_MS = 60_000;
+
 export interface PortfolioFacility {
   facility: FacilityRow;
   analytics: FacilityAnalytics;
@@ -65,6 +67,15 @@ export function usePortfolioAnalytics(range: AnalyticsTimeRange) {
       cancelled = true;
     };
   }, [isSessionPending, load, userId]);
+
+  // An operator leaves these pages open, so the figures keep up while someone can see them.
+  useEffect(() => {
+    if (!userId) return;
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible") void load(true);
+    }, REFRESH_INTERVAL_MS);
+    return () => window.clearInterval(interval);
+  }, [load, userId]);
 
   const refresh = useCallback(() => {
     void load(facilities.length > 0);

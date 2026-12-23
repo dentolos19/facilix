@@ -2,19 +2,23 @@ import { Link } from "@tanstack/react-router";
 import {
   AlertCircleIcon,
   ArrowRightIcon,
-  BarChart3Icon,
   Building2Icon,
-  type LucideIcon,
+  CircleCheckIcon,
   RefreshCwIcon,
+  TriangleAlertIcon,
 } from "lucide-react";
 
 import { Button } from "#/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader } from "#/components/ui/card";
+import { Card, CardContent, CardHeader } from "#/components/ui/card";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "#/components/ui/empty";
 import { Skeleton } from "#/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "#/components/ui/toggle-group";
-import type { AnalyticsTimeRange, OverallStatus } from "#/lib/functions/analytics";
+import { formatDateTime } from "#/lib/format";
+import type { AnalyticsTimeRange, FacilityAnalytics } from "#/lib/functions/analytics";
+import type { LogSeverity } from "#/lib/monitoring/logs";
 import { cn } from "#/lib/utils";
+
+import type { PortfolioFacility } from "./use-portfolio-analytics";
 
 export const RANGE_LABELS: Record<AnalyticsTimeRange, string> = {
   "24h": "Last 24 hours",
@@ -22,25 +26,22 @@ export const RANGE_LABELS: Record<AnalyticsTimeRange, string> = {
   "30d": "Last 30 days",
 };
 
-export function formatTimestamp(value: string | Date) {
-  return new Date(value).toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+/** How many events of one severity a facility had in the range. */
+export function countEvents(analytics: FacilityAnalytics, severity: LogSeverity): number {
+  return analytics.eventCounts.find((item) => item.severity === severity)?.count ?? 0;
 }
 
-export function formatChartTime(value: string, range: AnalyticsTimeRange) {
-  if (range === "24h") return value.slice(11, 16);
-  return new Date(`${value}T00:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+export function sumBy<Item>(items: Item[], amount: (item: Item) => number): number {
+  return items.reduce((total, item) => total + amount(item), 0);
 }
 
-export function humanizeEventType(type: string) {
-  return type
-    .split(":")
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" · ");
+/** The newest warnings and critical events of several facilities together. */
+export function collectAlerts(facilities: PortfolioFacility[]) {
+  return facilities
+    .flatMap(({ facility, analytics }) =>
+      analytics.priorityAlerts.map((alert) => ({ ...alert, facilityId: facility.id, facilityName: facility.name })),
+    )
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
 export function DashboardControls({
@@ -57,11 +58,9 @@ export function DashboardControls({
   onRefresh: () => void;
 }) {
   return (
-    <div className="flex flex-wrap items-center justify-end gap-2">
+    <>
       {lastUpdated ? (
-        <span className="hidden text-[10px] text-muted-foreground tabular-nums lg:inline">
-          Updated {formatTimestamp(lastUpdated)}
-        </span>
+        <span className="text-xs text-muted-foreground tabular-nums">Updated {formatDateTime(lastUpdated)}</span>
       ) : null}
       <ToggleGroup
         aria-label="Analytics time range"
@@ -93,93 +92,34 @@ export function DashboardControls({
       >
         <RefreshCwIcon className={cn(isRefreshing && "animate-spin")} />
       </Button>
+    </>
+  );
+}
+
+/** Says that a list is empty because nothing is wrong. */
+export function AllClear({ title, description }: { title: string; description: string }) {
+  return (
+    <div className="flex min-h-40 flex-1 flex-col items-center justify-center gap-1 px-4 text-center">
+      <CircleCheckIcon aria-hidden className="mb-1 size-5 text-ok" />
+      <p className="text-sm font-medium">{title}</p>
+      <p className="text-muted-foreground">{description}</p>
     </div>
   );
 }
 
-export function MetricCard({
-  icon: Icon,
-  label,
-  value,
-  detail,
-}: {
-  icon: LucideIcon;
-  label: string;
-  value: string;
-  detail: string;
-}) {
+export function RefreshError({ message }: { message: string }) {
   return (
-    <Card size="sm">
-      <CardHeader>
-        <CardDescription className="flex items-center gap-1.5">
-          <Icon className="size-3.5 text-muted-foreground" />
-          {label}
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <p className="font-heading text-2xl font-semibold tracking-tight tabular-nums">{value}</p>
-        <p className="mt-0.5 text-[10px] text-muted-foreground">{detail}</p>
-      </CardContent>
-    </Card>
-  );
-}
-
-export function FacilityStatus({ status }: { status: OverallStatus }) {
-  const styles: Record<OverallStatus, { className: string; dot: string; label: string }> = {
-    normal: {
-      className:
-        "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-400",
-      dot: "bg-emerald-500",
-      label: "Normal",
-    },
-    attention: {
-      className:
-        "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-400",
-      dot: "bg-amber-500",
-      label: "Attention",
-    },
-    critical: {
-      className: "border-destructive/20 bg-destructive/10 text-destructive",
-      dot: "bg-destructive",
-      label: "Critical",
-    },
-  };
-  const style = styles[status];
-
-  return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-1 rounded-none border px-1.5 py-0.5 text-[10px] leading-none font-medium whitespace-nowrap",
-        style.className,
-      )}
-    >
-      <span className={cn("size-1.5 rounded-full", style.dot)} />
-      {style.label}
-    </span>
-  );
-}
-
-export function SeverityBadge({ severity }: { severity: string }) {
-  const isCritical = severity === "error";
-  return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-1 rounded-none border px-1.5 py-0.5 text-[10px] leading-none font-medium whitespace-nowrap",
-        isCritical
-          ? "border-destructive/20 bg-destructive/10 text-destructive"
-          : "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-400",
-      )}
-    >
-      <span className={cn("size-1.5 rounded-full", isCritical ? "bg-destructive" : "bg-amber-500")} />
-      {isCritical ? "Critical" : "Warning"}
-    </span>
+    <p className="flex items-center gap-2 border border-warning/30 bg-warning/10 px-3 py-2 text-xs" role="status">
+      <TriangleAlertIcon aria-hidden className="size-4 shrink-0 text-warning" />
+      These figures may be out of date. {message}
+    </p>
   );
 }
 
 export function PortfolioLoading() {
   return (
     <div className="flex flex-col gap-6">
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         {Array.from({ length: 4 }).map((_, index) => (
           <Card key={index} size="sm">
             <CardHeader>
@@ -228,8 +168,8 @@ export function PortfolioEmpty() {
         <EmptyMedia variant="icon">
           <Building2Icon />
         </EmptyMedia>
-        <EmptyTitle>No Facilities to Summarize</EmptyTitle>
-        <EmptyDescription>Create a facility and add monitoring devices to populate this page.</EmptyDescription>
+        <EmptyTitle>No Facilities Yet</EmptyTitle>
+        <EmptyDescription>Create a facility and place its cameras and sensors to see them here.</EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
         <Button asChild size="sm" variant="outline">
@@ -240,14 +180,5 @@ export function PortfolioEmpty() {
         </Button>
       </EmptyContent>
     </Empty>
-  );
-}
-
-export function ChartEmpty({ label = "No events in this period" }: { label?: string }) {
-  return (
-    <div className="flex h-full flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
-      <BarChart3Icon className="size-5 opacity-40" />
-      <span>{label}</span>
-    </div>
   );
 }

@@ -1,12 +1,5 @@
 import { Link, useLocation } from "@tanstack/react-router";
-import {
-  Building2Icon,
-  LayoutDashboardIcon,
-  PanelLeftIcon,
-  SettingsIcon,
-  ShieldIcon,
-  WorkflowIcon,
-} from "lucide-react";
+import { Building2Icon, GaugeIcon, PanelLeftIcon, SettingsIcon, ShieldIcon, WorkflowIcon } from "lucide-react";
 
 import {
   Sidebar,
@@ -14,7 +7,6 @@ import {
   SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
-  SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
@@ -24,16 +16,16 @@ import {
 } from "#/components/ui/sidebar";
 
 const NAV_MAIN = [
-  { title: "Dashboard", url: "/dashboard", icon: LayoutDashboardIcon },
-  { title: "Overview", url: "/overview", icon: Building2Icon },
-  { title: "Workflows", url: "/workflows", icon: WorkflowIcon },
+  { title: "Facilities", url: "/dashboard", icon: Building2Icon },
+  { title: "Overview", url: "/overview", icon: GaugeIcon },
   { title: "Security", url: "/security", icon: ShieldIcon },
+  { title: "Workflows", url: "/workflows", icon: WorkflowIcon },
   { title: "Settings", url: "/settings", icon: SettingsIcon },
 ] as const;
 
 export function AppSidebar() {
   const location = useLocation();
-  const { state, toggleSidebar } = useSidebar();
+  const { setOpenMobile, state, toggleSidebar } = useSidebar();
   const sidebarToggleLabel = state === "expanded" ? "Collapse Sidebar" : "Expand Sidebar";
 
   return (
@@ -43,12 +35,10 @@ export function AppSidebar() {
           <SidebarMenuItem>
             <SidebarMenuButton asChild size="lg">
               <Link to="/dashboard">
-                <div className="flex aspect-square size-8 items-center justify-center rounded-none bg-sidebar-primary text-sidebar-primary-foreground">
-                  <Building2Icon />
-                </div>
+                <img alt="" className="size-8" height={32} src="/icon.png" width={32} />
                 <div className="flex flex-col gap-0.5 leading-none">
                   <span className="font-heading font-semibold">Facilix</span>
-                  <span className="text-[10px] text-muted-foreground">Operations Center</span>
+                  <span className="text-xs text-muted-foreground">Operations Center</span>
                 </div>
               </Link>
             </SidebarMenuButton>
@@ -56,15 +46,14 @@ export function AppSidebar() {
         </SidebarMenu>
       </SidebarHeader>
 
-      <SidebarContent>
+      <SidebarContent aria-label="Main" role="navigation">
         <SidebarGroup>
-          <SidebarGroupLabel>Navigation</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
               {NAV_MAIN.map((item) => (
                 <SidebarMenuItem key={item.title}>
                   <SidebarMenuButton asChild isActive={location.pathname === item.url} tooltip={item.title}>
-                    <Link to={item.url}>
+                    <Link onClick={() => setOpenMobile(false)} to={item.url}>
                       <item.icon />
                       <span>{item.title}</span>
                     </Link>
@@ -76,7 +65,7 @@ export function AppSidebar() {
         </SidebarGroup>
       </SidebarContent>
 
-      <SidebarFooter>
+      <SidebarFooter className="hidden md:flex">
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton onClick={toggleSidebar} tooltip={sidebarToggleLabel}>

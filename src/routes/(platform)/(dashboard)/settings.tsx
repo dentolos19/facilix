@@ -4,11 +4,12 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { LogOutIcon } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useState, useSyncExternalStore } from "react";
+import { toast } from "sonner";
 
 import { Button } from "#/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "#/components/ui/card";
-import { Field, FieldLabel } from "#/components/ui/field";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
+import { Card, CardContent, CardHeader, CardTitle } from "#/components/ui/card";
+import { Field, FieldContent, FieldDescription, FieldLabel } from "#/components/ui/field";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
 import { Switch } from "#/components/ui/switch";
 import { hasAdminRole, signOut, useSession } from "#/lib/auth/client";
 import { getShowAllFacilitiesPreference, setShowAllFacilitiesPreference } from "#/lib/preferences";
@@ -17,12 +18,13 @@ import { PlatformPageHeader } from "./-components/platform-page-header";
 
 export const Route = createFileRoute("/(platform)/(dashboard)/settings")({
   component: Page,
+  head: () => ({ meta: [{ title: "Settings | Facilix" }] }),
 });
 
 const THEME_OPTIONS = [
-  { value: "system", label: "System", description: "Follow your device's theme setting." },
-  { value: "light", label: "Light", description: "Always use light mode." },
-  { value: "dark", label: "Dark", description: "Always use dark mode." },
+  { value: "system", label: "System" },
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
 ] as const;
 
 const subscribeToHydration = () => () => {};
@@ -39,6 +41,7 @@ function Page() {
   const showAllFacilities = mounted && isAdmin && userId ? getShowAllFacilitiesPreference(userId) : false;
   const isFacilityPreferenceLoaded = mounted && !isSessionPending && (!isAdmin || Boolean(userId));
   const navigate = useNavigate();
+  const [isSigningOut, setIsSigningOut] = useState(false);
 
   const handleShowAllFacilitiesChange = (checked: boolean) => {
     if (!userId) return;
@@ -47,81 +50,84 @@ function Page() {
   };
 
   const handleSignOut = async () => {
-    await signOut();
-    navigate({ to: "/" });
+    setIsSigningOut(true);
+    try {
+      const { error } = await signOut();
+      if (error) throw new Error(error.message);
+      await navigate({ to: "/" });
+    } catch {
+      toast.error("Unable to sign out. Check your connection and try again.");
+      setIsSigningOut(false);
+    }
   };
 
   return (
-    <div className="flex flex-1 flex-col gap-6 p-6">
-      <PlatformPageHeader description="Manage your application preferences." title="Settings" />
+    <div className="flex flex-1 flex-col gap-4 p-4 sm:gap-6 sm:p-6">
+      <PlatformPageHeader title="Settings" />
 
-      <div className="flex flex-col gap-6">
+      <div className="flex w-full max-w-2xl flex-col gap-4 sm:gap-6">
         <Card>
           <CardHeader>
             <CardTitle>Appearance</CardTitle>
-            <CardDescription>Choose how Facilix looks on your device.</CardDescription>
           </CardHeader>
           <CardContent>
-            <Field orientation="vertical">
-              <FieldLabel htmlFor="theme-select">Theme</FieldLabel>
-              <Select onValueChange={(value) => setTheme(value)} value={mounted ? theme : undefined}>
-                <SelectTrigger className="w-full" id="theme-select">
+            <Field orientation="horizontal">
+              <FieldContent>
+                <FieldLabel htmlFor="theme-select">Theme</FieldLabel>
+                <FieldDescription>Saved on this device.</FieldDescription>
+              </FieldContent>
+              <Select onValueChange={setTheme} value={mounted ? theme : undefined}>
+                <SelectTrigger className="w-44" id="theme-select">
                   <SelectValue placeholder="Select a theme" />
                 </SelectTrigger>
                 <SelectContent>
-                  {THEME_OPTIONS.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
-                      {option.label}
-                    </SelectItem>
-                  ))}
+                  <SelectGroup>
+                    {THEME_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
                 </SelectContent>
               </Select>
             </Field>
-
-            {mounted && theme && (
-              <p className="mt-3 text-xs text-muted-foreground">
-                {THEME_OPTIONS.find((o) => o.value === theme)?.description}
-              </p>
-            )}
           </CardContent>
         </Card>
 
-        {isAdmin && (
+        {isAdmin ? (
           <Card>
             <CardHeader>
-              <CardTitle>Facilities</CardTitle>
-              <CardDescription>Configure administrative facility visibility.</CardDescription>
+              <CardTitle>Administration</CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="flex items-center justify-between gap-4">
-                <div>
-                  <label className="text-sm font-medium" htmlFor="show-all-facilities">
-                    Show All Facilities
-                  </label>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    Include facilities where you are not listed as a member on the Facilities page.
-                  </p>
-                </div>
+              <Field orientation="horizontal">
+                <FieldContent>
+                  <FieldLabel htmlFor="show-all-facilities">Show All Facilities</FieldLabel>
+                  <FieldDescription>Lists every facility, including those where you are not a member.</FieldDescription>
+                </FieldContent>
                 <Switch
                   checked={showAllFacilities}
                   disabled={!isFacilityPreferenceLoaded}
                   id="show-all-facilities"
                   onCheckedChange={handleShowAllFacilitiesChange}
                 />
-              </div>
+              </Field>
             </CardContent>
           </Card>
-        )}
+        ) : null}
 
         <Card>
           <CardHeader>
             <CardTitle>Account</CardTitle>
-            <CardDescription>Manage your account actions.</CardDescription>
           </CardHeader>
-          <CardContent>
-            <Button onClick={handleSignOut} variant="destructive">
-              <LogOutIcon className="size-4" />
-              Sign Out
+          <CardContent className="flex flex-wrap items-center justify-between gap-4">
+            <div className="min-w-0">
+              <p className="truncate text-sm font-medium">{session?.user.name ?? "Signed In"}</p>
+              <p className="truncate text-muted-foreground">{session?.user.email}</p>
+            </div>
+            <Button disabled={isSigningOut} onClick={() => void handleSignOut()} variant="outline">
+              <LogOutIcon data-icon="inline-start" />
+              {isSigningOut ? "Signing Out…" : "Sign Out"}
             </Button>
           </CardContent>
         </Card>

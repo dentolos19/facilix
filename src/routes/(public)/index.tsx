@@ -1,270 +1,179 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import {
-  Activity,
-  Brain,
-  Camera,
-  ChevronRight,
-  Container,
-  Factory,
-  Layers,
-  LayoutDashboard,
-  Map,
-  Shield,
-  Thermometer,
-  Wifi,
-} from "lucide-react";
+import { ArrowRightIcon } from "lucide-react";
 
 import { Button } from "#/components/ui/button";
 import { useSession } from "#/lib/auth/client";
 
-export const Route = createFileRoute("/(public)/")({ component: Home });
+import { ExampleMap } from "./-components/example-map";
 
-const features = [
+export const Route = createFileRoute("/(public)/")({
+  component: Home,
+  head: () => ({ meta: [{ title: "Facilix: Cameras and Sensors on One Factory Map" }] }),
+});
+
+const FEATURES = [
   {
-    title: "Floorplan Mapping",
     description:
-      "Upload factory blueprints or CAD layouts and place devices directly on the map. Drag, scale, and align with your real facility.",
-    icon: Map,
+      "Draw your zones, or upload a picture of your floor plan and let AI draft them. Place cameras, sensors, and gateways where they are, then look around in 3D.",
+    title: "Factory Map",
   },
   {
-    title: "Virtual CCTV Cameras",
     description:
-      "Deploy simulated cameras across your floorplan, configure detection zones, and preview AI-powered object recognition and motion alerts.",
-    icon: Camera,
+      "Watch every camera on one wall. Recordings are checked for people in restricted areas, missing protective equipment, busy loading bays, pests, spills, and unsafe situations.",
+    title: "CCTV Cameras",
   },
   {
-    title: "Environmental Sensors",
     description:
-      "Monitor temperature, humidity, air quality, and vibration across production zones. Set thresholds and watch real-time telemetry streams.",
-    icon: Thermometer,
+      "Follow temperature, humidity, air quality, vibration, leaks, and doors. Set a limit, and Facilix raises an event when a reading goes above it.",
+    title: "Sensors",
   },
   {
-    title: "Loading Bay Trackers",
     description:
-      "Track truck arrivals, dock occupancy, and loading status. Flag delays and coordinate logistics from a single pane.",
-    icon: Container,
+      "See what needs attention first across all your facilities. Each event opens at its place on the map, with the frame or the reading that raised it.",
+    title: "Events",
   },
   {
-    title: "Gateways & Zones",
-    description:
-      "Define network gateways, communication zones, and coverage areas. Visualize signal strength and device connectivity across the facility.",
-    icon: Wifi,
+    description: "Ask about devices, readings, events, and footage in your own words.",
+    title: "Assistant",
   },
 ];
 
-const steps = [
-  {
-    step: "01",
-    title: "Upload Your Floorplan",
-    description:
-      "Drop in a PDF, PNG, or CAD file of your factory layout. Facilix processes it into a scalable interactive canvas.",
-  },
-  {
-    step: "02",
-    title: "Place and Configure Devices",
-    description:
-      "Drag CCTV cameras, sensors, gateways, and trackers onto the map. Set behavior rules, thresholds, and alert conditions.",
-  },
-  {
-    step: "03",
-    title: "Monitor in Real Time",
-    description:
-      "Watch live status updates, environmental readings, security alerts, and logistics events — all overlaid on your digital twin.",
-  },
+const STEPS = [
+  { description: "Start empty, or from a picture of your floor plan.", title: "Create a facility" },
+  { description: "Choose what each camera looks for and the limit of each sensor.", title: "Place your devices" },
+  { description: "Events appear on the map as cameras and sensors report them.", title: "Start monitoring" },
 ];
 
 function Home() {
   const { data: session } = useSession();
 
   return (
-    <main className="flex flex-col">
-      {/* ──────── Navigation ──────── */}
-      <header className="sticky top-0 z-50 flex h-16 items-center justify-between border-b border-border bg-background/80 px-6 backdrop-blur-sm md:px-10">
-        <div className="flex items-center gap-2">
-          <img alt="Facilix" className="h-6 w-6 rounded-lg" src="/icon.png" />
-          <span className="text-base font-semibold tracking-tight">Facilix</span>
-        </div>
-        <nav className="flex items-center gap-3">
-          {session ? (
-            <Button asChild size="sm">
-              <Link to="/dashboard">
-                <LayoutDashboard className="h-4 w-4" />
-                Dashboard
-              </Link>
-            </Button>
-          ) : (
-            <>
-              <Button asChild size="sm" variant="ghost">
-                <Link search={{ mode: "login" }} to="/auth">
-                  Sign In
-                </Link>
-              </Button>
-              <Button asChild size="sm">
-                <Link search={{ mode: "register" }} to="/auth">
-                  Get Started
-                </Link>
-              </Button>
-            </>
-          )}
-        </nav>
-      </header>
-
-      {/* ──────── Hero ──────── */}
-      <section className="relative overflow-hidden border-b border-border">
-        {/* Background pattern */}
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-0 opacity-[0.03] select-none dark:opacity-[0.06]"
-          style={{
-            backgroundImage: `
-              linear-gradient(90deg, currentColor 1px, transparent 0),
-              linear-gradient(180deg, currentColor 1px, transparent 0)
-            `,
-            backgroundSize: "64px 64px",
-          }}
-        />
-
-        <div className="relative mx-auto flex max-w-6xl flex-col items-center px-6 pt-20 pb-24 text-center md:pt-28 md:pb-32">
-          <div className="mb-6 inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/50 px-3.5 py-1 text-xs font-medium text-muted-foreground">
-            <Brain className="h-3.5 w-3.5" />
-            AI-powered digital twin platform
-          </div>
-
-          <h1 className="font-heading text-4xl leading-[1.1] font-bold tracking-tight md:text-6xl lg:text-7xl">
-            Your factory floor,
-            <br />
-            <span className="text-muted-foreground">intelligently mapped</span>
-          </h1>
-
-          <p className="mt-6 max-w-2xl text-base leading-relaxed text-muted-foreground md:text-lg">
-            Upload your floorplan, place virtual CCTV cameras, sensors, and gateways — then simulate real-time device
-            statuses, environmental readings, and security events in a living digital twin of your facility.
-          </p>
-
-          <div className="mt-10 flex flex-wrap items-center justify-center gap-4">
+    <div className="flex min-h-dvh flex-col">
+      <header className="sticky top-0 z-30 border-b bg-background">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
+          <span className="flex items-center gap-2 text-base font-semibold tracking-tight">
+            <img alt="" className="size-7" height={28} src="/icon.png" width={28} />
+            Facilix
+          </span>
+          <nav aria-label="Account" className="flex items-center gap-2">
             {session ? (
-              <Button asChild size="lg">
-                <Link to="/dashboard">
-                  Open Dashboard <ChevronRight className="ml-1 h-4 w-4" />
-                </Link>
+              <Button asChild>
+                <Link to="/dashboard">Open Dashboard</Link>
               </Button>
             ) : (
               <>
-                <Button asChild size="lg">
-                  <Link search={{ mode: "register" }} to="/auth">
-                    Start Mapping Your Factory <ChevronRight className="ml-1 h-4 w-4" />
-                  </Link>
-                </Button>
-                <Button asChild size="lg" variant="outline">
+                <Button asChild variant="ghost">
                   <Link search={{ mode: "login" }} to="/auth">
                     Sign In
                   </Link>
                 </Button>
+                <Button asChild>
+                  <Link search={{ mode: "register" }} to="/auth">
+                    Get Started
+                  </Link>
+                </Button>
               </>
             )}
+          </nav>
+        </div>
+      </header>
+
+      <main className="flex-1">
+        <section className="mx-auto grid max-w-6xl items-center gap-10 px-4 py-12 sm:px-6 md:py-16 lg:grid-cols-2 lg:gap-14 lg:py-20">
+          <div>
+            <h1 className="font-heading text-[1.75rem] leading-[1.15] font-bold tracking-tight text-balance sm:text-4xl sm:leading-[1.15]">
+              Your factory floor, intelligently mapped
+            </h1>
+            <p className="mt-5 max-w-lg text-base leading-relaxed text-muted-foreground md:text-lg md:leading-relaxed">
+              Facilix puts cameras and sensors on a map of your facility, so you see what happened, where, and the
+              evidence for it.
+            </p>
+            <div className="mt-8 flex flex-wrap gap-3">
+              {session ? (
+                <Button asChild size="xl">
+                  <Link to="/dashboard">
+                    Open Dashboard
+                    <ArrowRightIcon data-icon="inline-end" />
+                  </Link>
+                </Button>
+              ) : (
+                <>
+                  <Button asChild size="xl">
+                    <Link search={{ mode: "register" }} to="/auth">
+                      Map Your Factory
+                      <ArrowRightIcon data-icon="inline-end" />
+                    </Link>
+                  </Button>
+                  <Button asChild size="xl" variant="outline">
+                    <Link search={{ mode: "login" }} to="/auth">
+                      Sign In
+                    </Link>
+                  </Button>
+                </>
+              )}
+            </div>
           </div>
-        </div>
-      </section>
+          <ExampleMap />
+        </section>
 
-      {/* ──────── Features ──────── */}
-      <section className="mx-auto w-full max-w-6xl px-6 py-20 md:py-28">
-        <div className="mb-14 text-center">
-          <h2 className="font-heading text-3xl font-bold tracking-tight md:text-4xl">
-            Everything You Need to Monitor Your Facility
-          </h2>
-          <p className="mt-3 text-muted-foreground">
-            A unified canvas for floorplan-based device management and live operations.
-          </p>
-        </div>
-
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {features.map((feature) => {
-            const Icon = feature.icon;
-            return (
-              <article
-                className="group relative overflow-hidden rounded-xl border border-border bg-card p-6 transition-colors hover:border-border/80"
-                key={feature.title}
-              >
-                <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-lg border border-border bg-muted/50">
-                  <Icon className="h-5 w-5 text-foreground" />
+        <section className="border-t">
+          <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 md:py-20">
+            <h2 className="font-heading text-2xl font-bold tracking-tight md:text-3xl">What You Can Do</h2>
+            <dl className="mt-8 divide-y border-y">
+              {FEATURES.map(({ description, title }) => (
+                <div className="grid gap-1.5 py-6 md:grid-cols-2 md:gap-14" key={title}>
+                  <dt className="font-heading text-lg font-semibold">{title}</dt>
+                  <dd className="text-base leading-relaxed text-muted-foreground">{description}</dd>
                 </div>
-                <h3 className="font-heading text-sm font-semibold tracking-tight">{feature.title}</h3>
-                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{feature.description}</p>
-              </article>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* ──────── How it works ──────── */}
-      <section className="border-y border-border bg-muted/30">
-        <div className="mx-auto max-w-6xl px-6 py-20 md:py-28">
-          <div className="mb-14 text-center">
-            <h2 className="font-heading text-3xl font-bold tracking-tight md:text-4xl">From Blueprint to Live View</h2>
-            <p className="mt-3 text-muted-foreground">Three steps to get your digital twin running.</p>
+              ))}
+            </dl>
           </div>
+        </section>
 
-          <div className="grid gap-8 md:grid-cols-3">
-            {steps.map((step) => (
-              <div className="relative" key={step.step}>
-                <span className="font-heading text-5xl font-bold tracking-tighter text-muted-foreground/20">
-                  {step.step}
-                </span>
-                <h3 className="mt-2 font-heading text-base font-semibold tracking-tight">{step.title}</h3>
-                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{step.description}</p>
-              </div>
-            ))}
+        <section className="border-t bg-muted/40">
+          <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 md:py-20">
+            <h2 className="font-heading text-2xl font-bold tracking-tight md:text-3xl">How It Works</h2>
+            <ol className="mt-8 grid gap-8 md:grid-cols-3">
+              {STEPS.map(({ description, title }, index) => (
+                <li className="border-t-2 border-foreground pt-4" key={title}>
+                  <h3 className="font-heading text-base font-semibold">
+                    {index + 1}. {title}
+                  </h3>
+                  <p className="mt-1.5 text-base leading-relaxed text-muted-foreground">{description}</p>
+                </li>
+              ))}
+            </ol>
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* ──────── Stats / value props ──────── */}
-      <section className="mx-auto w-full max-w-6xl px-6 py-20 md:py-28">
-        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-          {[
-            { label: "Devices per Floorplan", value: "Unlimited", icon: Layers },
-            { label: "AI Detection Models", value: "Custom", icon: Brain },
-            { label: "Alert Response Time", value: "< 1s", icon: Activity },
-            { label: "Facility Types", value: "Any", icon: Factory },
-          ].map((stat) => {
-            const Icon = stat.icon;
-            return (
-              <div className="rounded-xl border border-border bg-card p-5 text-center" key={stat.label}>
-                <Icon className="mx-auto h-5 w-5 text-muted-foreground" />
-                <p className="mt-3 font-heading text-2xl font-bold tracking-tight">{stat.value}</p>
-                <p className="mt-0.5 text-xs text-muted-foreground">{stat.label}</p>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* ──────── Security note ──────── */}
-      <section className="border-t border-border bg-muted/30">
-        <div className="mx-auto flex max-w-6xl flex-col items-center px-6 py-16 text-center md:py-20">
-          <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl border border-border bg-card">
-            <Shield className="h-6 w-6 text-foreground" />
+        <section className="border-t">
+          <div className="mx-auto grid max-w-6xl gap-5 px-4 py-14 sm:px-6 md:grid-cols-2 md:gap-14 md:py-20">
+            <h2 className="font-heading text-2xl font-bold tracking-tight md:text-3xl">What Is Simulated</h2>
+            <div>
+              <p className="text-base leading-relaxed text-muted-foreground">
+                Facilix is a concept. Its cameras play sample videos, and its sensors make up their readings unless you
+                connect one that answers over HTTP. Only the members of a facility and administrators can open it.
+              </p>
+              <Button asChild className="mt-6" size="xl" variant="outline">
+                {session ? (
+                  <Link to="/dashboard">Open Dashboard</Link>
+                ) : (
+                  <Link search={{ mode: "register" }} to="/auth">
+                    Create an Account
+                  </Link>
+                )}
+              </Button>
+            </div>
           </div>
-          <h2 className="font-heading text-2xl font-bold tracking-tight md:text-3xl">Built for Operational Security</h2>
-          <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted-foreground">
-            Role-based access, encrypted telemetry, and on-premises deployment options. Facilix is designed from the
-            ground up for food safety compliance and industrial security requirements.
-          </p>
-          <Button asChild className="mt-6" size="sm" variant="outline">
-            <Link search={{ mode: "register" }} to="/auth">
-              Start Building <ChevronRight className="ml-1 h-3 w-3" />
-            </Link>
-          </Button>
-        </div>
-      </section>
+        </section>
+      </main>
 
-      {/* ──────── Footer ──────── */}
-      <footer className="border-t border-border">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-6 text-xs text-muted-foreground">
+      <footer className="border-t">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-1 px-4 py-6 text-xs text-muted-foreground sm:px-6">
           <span>© {new Date().getFullYear()} Dennise Catolos. All rights reserved.</span>
-          <span className="hidden sm:inline">Nanyang Polytechnic x SCCCI</span>
+          <span>Nanyang Polytechnic x SCCCI</span>
         </div>
       </footer>
-    </main>
+    </div>
   );
 }
