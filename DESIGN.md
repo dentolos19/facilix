@@ -29,6 +29,7 @@ Facilix should read as a professional facility monitoring console: dense, neutra
 - Authenticated pages sit under the `(platform)` route group, which requires a session.
 - Dashboard pages under `(dashboard)` use `SidebarProvider` with the app sidebar and `SidebarInset` for content.
 - The facility editor at `facility.$id` uses resizable panels around the map canvas, with a component palette, properties panel, and detail panels for zones, devices, events, and monitoring.
+- Every page ends with a slim notice that the app is a concept, not for use in real situations. [`src/components/concept-notice.tsx`](src/components/concept-notice.tsx) stays fixed at the bottom of the screen, so anything pinned there or sized to the screen subtracts `--concept-notice-height`.
 
 ## Component Rules
 

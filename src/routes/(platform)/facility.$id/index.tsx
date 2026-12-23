@@ -1165,7 +1165,7 @@ function FacilityPage({ facilityId }: { facilityId: string }) {
               </Tooltip>
               <PopoverContent
                 align="end"
-                className="h-[min(38rem,calc(100vh-5rem))] w-[min(28rem,calc(100vw-2rem))] overflow-hidden p-0 data-[state=closed]:hidden"
+                className="h-[min(38rem,calc(100vh-5rem-var(--concept-notice-height)))] w-[min(28rem,calc(100vw-2rem))] overflow-hidden p-0 data-[state=closed]:hidden"
                 forceMount
                 sideOffset={8}
               >
