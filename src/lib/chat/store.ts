@@ -31,10 +31,18 @@ function createInitialState(): FacilityChatState {
   };
 }
 
+/** Shows the server's own message for a refused request, such as a rate limit, instead of its status code. */
+async function fetchChat(input: RequestInfo | URL, init?: RequestInit) {
+  const response = await fetch(input, init);
+  if (response.ok) return response;
+  const isText = response.headers.get("content-type")?.startsWith("text/plain");
+  throw new Error((isText && (await response.text())) || "The assistant is unavailable. Please try again.");
+}
+
 function makeClient(facilityId: string): ChatClient {
   return new ChatClient({
     threadId: `facility-chat-${facilityId}`,
-    connection: fetchServerSentEvents("/api/chat"),
+    connection: fetchServerSentEvents("/api/chat", { fetchClient: fetchChat as typeof fetch }),
     forwardedProps: { facilityId },
     persistence: localChatPersistence,
     onMessagesChange: (messages) => updateEntry(facilityId, { messages: [...messages] }),
@@ -96,11 +104,4 @@ export function getChatEntry(facilityId: string): ChatEntry {
 
 export function getChatClient(facilityId: string): ChatClient {
   return getChatEntry(facilityId).client;
-}
-
-export function clearFacilityChat(facilityId: string): void {
-  const entry = chatStore.state.clients.get(facilityId);
-  if (entry) {
-    entry.client.clear();
-  }
 }

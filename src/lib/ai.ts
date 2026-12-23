@@ -22,17 +22,13 @@ const log = createLogger("openrouter");
  * @see https://openrouter.ai/docs/guides/overview/multimodal/videos
  */
 
-const DEFAULT_BASE_URL = "https://openrouter.ai/api/v1";
+const BASE_URL = "https://openrouter.ai/api/v1";
 const OPENROUTER_TIMEOUT_MS = 45_000;
 
 /** Model id to request. Uses OpenRouter's automatic routing when none is configured. */
 function resolveModel(): string {
   const m = env.OPENROUTER_MODEL;
   return m && m.length > 0 ? m : "openrouter/auto";
-}
-
-function baseUrl(): string {
-  return DEFAULT_BASE_URL;
 }
 
 function requireApiKey(): string {
@@ -123,56 +119,70 @@ function resolveProvider(model: string): { only: string[]; allow_fallbacks: fals
   return model.startsWith("qwen/") ? { only: ["alibaba"], allow_fallbacks: false } : undefined;
 }
 
-/** Internal: call OpenRouter and pull the assistant text out. */
-async function chatCompletion(parts: ContentPart[], options: { maxTokens?: number }): Promise<string | null> {
+/** Sends one completion request. OpenRouter's error text goes to the logs only, because callers store what is thrown. */
+async function requestCompletion(
+  parts: ContentPart[],
+  options: { maxTokens?: number; json?: boolean },
+): Promise<{ content: string | null; finishReason?: string | null }> {
   const model = resolveModel();
   const request: ChatRequest & { provider?: { only: string[]; allow_fallbacks: false } } = {
     model,
     messages: [{ role: "user", content: parts }],
     max_tokens: options.maxTokens ?? 200,
     temperature: 0.2,
+    ...(options.json ? { response_format: { type: "json_object" } } : {}),
     stream: false,
   };
   const provider = resolveProvider(model);
   if (provider) request.provider = provider;
 
   const startedAt = Date.now();
-  let response: Response;
-  try {
-    response = await fetch(`${baseUrl()}/chat/completions`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${requireApiKey()}`,
-        "Content-Type": "application/json",
-        ...attributionHeaders(),
-      },
-      body: JSON.stringify(request),
-      signal: AbortSignal.timeout(OPENROUTER_TIMEOUT_MS),
-    });
-  } catch (error) {
-    throw new Error(`OpenRouter request failed after ${Date.now() - startedAt}ms`, { cause: error });
+  const signal = AbortSignal.timeout(OPENROUTER_TIMEOUT_MS);
+  const send = async () => {
+    try {
+      return await fetch(`${BASE_URL}/chat/completions`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${requireApiKey()}`,
+          "Content-Type": "application/json",
+          ...attributionHeaders(),
+        },
+        body: JSON.stringify(request),
+        signal,
+      });
+    } catch (error) {
+      throw new Error(`OpenRouter request failed after ${Date.now() - startedAt} ms.`, { cause: error });
+    }
+  };
+
+  let response = await send();
+  if (response.status === 400 && options.json) {
+    log.warn("openrouter_json_mode_rejected", { model, response: (await response.text()).slice(0, 200) });
+    delete request.response_format;
+    response = await send();
   }
 
   if (!response.ok) {
-    const tail = (await response.text()).slice(0, 500);
-    log.error(`OpenRouter HTTP ${response.status}`, { model: request.model, status: response.status, response: tail });
-    throw new Error(`OpenRouter HTTP ${response.status}: ${tail}`);
+    const { status } = response;
+    log.error("openrouter_request_failed", { model, status, response: (await response.text()).slice(0, 200) });
+    throw new Error(`OpenRouter returned HTTP ${status}.`);
   }
 
   const payload = (await response.json()) as ChatResponse;
   if (payload.error?.message) {
-    log.error(`OpenRouter API error: ${payload.error.message}`, { code: payload.error.code, model: request.model });
-    throw new Error(`OpenRouter error ${payload.error.code ?? "?"}: ${payload.error.message}`);
+    const { code, message } = payload.error;
+    log.error("openrouter_request_failed", { model, code, response: message.slice(0, 200) });
+    throw new Error(`OpenRouter returned error ${code ?? "unknown"}.`);
   }
-  const content = payload.choices?.[0]?.message?.content;
-  if (typeof content !== "string") return null;
-  const trimmed = content.trim();
-  log.info("OpenRouter completion ok", {
-    model: request.model,
-    outputLength: trimmed.length,
+
+  const choice = payload.choices?.[0];
+  const content = typeof choice?.message?.content === "string" ? choice.message.content.trim() : null;
+  log.info("openrouter_request_completed", {
+    model,
+    outputLength: content?.length ?? 0,
     durationMs: Date.now() - startedAt,
   });
-  return trimmed.length > 0 ? trimmed : null;
+  return { content: content || null, finishReason: choice?.finish_reason };
 }
 
 /**
@@ -189,7 +199,7 @@ export async function summarizeVideo(
   options: { maxTokens?: number } = {},
 ): Promise<string | null> {
   const url = bytesToDataUrl(videoBytes, mimeType);
-  return chatCompletion(
+  return requestText(
     [
       { type: "text", text: prompt },
       { type: "video_url", video_url: { url } },
@@ -206,7 +216,7 @@ export async function summarizeImage(
   options: { maxTokens?: number } = {},
 ): Promise<string | null> {
   const url = bytesToDataUrl(imageBytes, mimeType);
-  return chatCompletion(
+  return requestText(
     [
       { type: "text", text: prompt },
       { type: "image_url", image_url: { url } },
@@ -314,77 +324,6 @@ export interface SceneAlertAnalysis {
   matches: SceneAlertMatch[];
 }
 
-export interface SceneFrameImage {
-  bytes: Uint8Array | ArrayBuffer;
-  mimeType?: string;
-}
-
-/**
- * Analyze a CCTV frame against multiple natural-language scene alert
- * descriptions. Returns structured JSON indicating which descriptions
- * match the scene, with confidence scores.
- */
-export async function analyzeSceneFrames(
-  image: SceneFrameImage,
-  descriptions: string[],
-  guidance?: string,
-  contextSuffix?: string,
-): Promise<SceneAlertAnalysis | null> {
-  if (descriptions.length === 0) return null;
-
-  const descriptionList = descriptions.map((description, index) => `${index + 1}. "${description}"`).join("\n");
-  const systemPrompt = `You are a CCTV scene analysis assistant. Review a CCTV frame for visible operational conditions.
-
-For each description, determine whether the visible scene matches it, give a confidence score from 0 to 1, and cite visible evidence.
-
-Respond ONLY with valid JSON in this exact format:
-{
-  "summary": "Brief overall scene description",
-  "matches": [
-    {
-      "description": "<the description being evaluated>",
-      "matched": true,
-      "confidence": 0.0,
-      "evidence": [
-        { "label": "visible evidence", "confidence": 0.0 }
-      ]
-    }
-  ]
-}`;
-  const userPrompt = `${guidance ? `${guidance}\n\n` : ""}Evaluate these operational conditions:
-
-${descriptionList}${contextSuffix ?? ""}`;
-  const imageUrl = bytesToDataUrl(image.bytes, image.mimeType ?? "image/jpeg");
-
-  const result = await chatCompletionWithJson(
-    [
-      { type: "text", text: systemPrompt },
-      { type: "text", text: userPrompt },
-      { type: "image_url", image_url: { url: imageUrl } },
-    ],
-    { maxTokens: 1500 },
-  );
-
-  return parseSceneAlertAnalysis(result);
-}
-
-export async function summarizeSceneFrames(
-  image: SceneFrameImage,
-  prompt: string,
-  options: { maxTokens?: number } = {},
-): Promise<string | null> {
-  return chatCompletion(
-    [
-      { type: "text", text: prompt },
-      {
-        type: "image_url",
-        image_url: { url: bytesToDataUrl(image.bytes, image.mimeType ?? "image/jpeg") },
-      },
-    ],
-    options,
-  );
-}
-
 /**
  * Analyze a video clip against multiple natural-language scene alert
  * descriptions. Returns structured JSON indicating which descriptions
@@ -442,7 +381,7 @@ ${descriptionList}${contextSuffix}`;
 
   const url = bytesToDataUrl(videoBytes, mimeType);
 
-  const result = await chatCompletionWithJson(
+  const result = await requestJson(
     [
       { type: "text", text: systemPrompt },
       { type: "text", text: userPrompt },
@@ -461,7 +400,7 @@ function parseSceneAlertAnalysis(result: string | null): SceneAlertAnalysis | nu
     if (typeof parsed.summary !== "string" || !Array.isArray(parsed.matches)) return null;
     return parsed;
   } catch {
-    log.error("Failed to parse scene alert JSON", { response: result.slice(0, 500) });
+    log.error("scene_analysis_unparsable", { outputLength: result.length });
     return null;
   }
 }
@@ -523,100 +462,14 @@ function extractJsonObject(value: string): string | null {
   return null;
 }
 
-/** Internal: call OpenRouter expecting a JSON object. */
-async function chatCompletionWithJson(parts: ContentPart[], options: { maxTokens?: number }): Promise<string | null> {
-  const model = resolveModel();
-  const request: ChatRequest & { provider?: { only: string[]; allow_fallbacks: false } } = {
-    model,
-    messages: [{ role: "user", content: parts }],
-    max_tokens: options.maxTokens ?? 200,
-    temperature: 0.2,
-    response_format: { type: "json_object" },
-    stream: false,
-  };
-  const provider = resolveProvider(model);
-  if (provider) request.provider = provider;
-
-  const startedAt = Date.now();
-  const signal = AbortSignal.timeout(OPENROUTER_TIMEOUT_MS);
-  const sendRequest = async () => {
-    try {
-      return await fetch(`${baseUrl()}/chat/completions`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${requireApiKey()}`,
-          "Content-Type": "application/json",
-          ...attributionHeaders(),
-        },
-        body: JSON.stringify(request),
-        signal,
-      });
-    } catch (error) {
-      throw new Error(`OpenRouter JSON request failed after ${Date.now() - startedAt}ms`, { cause: error });
-    }
-  };
-
-  let response = await sendRequest();
-  if (!response.ok && response.status === 400) {
-    const tail = (await response.text()).slice(0, 500);
-    log.warn("OpenRouter rejected JSON mode; retrying without it", { model: request.model, response: tail });
-    delete request.response_format;
-    response = await sendRequest();
-  }
-
-  if (!response.ok) {
-    const tail = (await response.text()).slice(0, 500);
-    log.error(`OpenRouter HTTP ${response.status}`, { model: request.model, status: response.status, response: tail });
-    throw new Error(`OpenRouter HTTP ${response.status}: ${tail}`);
-  }
-
-  const payload = (await response.json()) as ChatResponse;
-  if (payload.error?.message) {
-    log.error(`OpenRouter API error: ${payload.error.message}`, { code: payload.error.code, model: request.model });
-    throw new Error(`OpenRouter error ${payload.error.code ?? "?"}: ${payload.error.message}`);
-  }
-
-  const content = payload.choices?.[0]?.message?.content;
-  if (typeof content !== "string") {
-    log.warn("OpenRouter JSON completion had no text content", {
-      model: request.model,
-      finishReason: payload.choices?.[0]?.finish_reason,
-    });
-    return null;
-  }
-
-  const trimmed = content.trim();
-
-  const extracted = extractJsonObject(trimmed);
-  if (extracted) {
-    log.info("OpenRouter JSON completion ok", {
-      model: request.model,
-      outputLength: extracted.length,
-      durationMs: Date.now() - startedAt,
-    });
-    return extracted;
-  }
-
-  log.warn("OpenRouter response did not contain a valid JSON object", {
-    model: request.model,
-    finishReason: payload.choices?.[0]?.finish_reason,
-    response: trimmed.slice(0, 300),
-  });
-  return null;
+async function requestText(parts: ContentPart[], options: { maxTokens?: number }): Promise<string | null> {
+  return (await requestCompletion(parts, options)).content;
 }
 
-/**
- * Default facade kept for backwards compatibility with existing callers
- * that previously used the `createAI()` shape from the TanStack
- * `openRouterText` adapter. The adapter itself is no longer used in
- * the monitoring path, but the function signature is preserved so
- * other code that imports `createAI` keeps working.
- */
-export function createAI() {
-  return {
-    summarizeVideo,
-    analyzeSceneAlerts,
-    analyzeSceneFrames,
-    summarizeSceneFrames,
-  };
+/** Calls OpenRouter expecting a JSON object. */
+async function requestJson(parts: ContentPart[], options: { maxTokens?: number }): Promise<string | null> {
+  const { content, finishReason } = await requestCompletion(parts, { ...options, json: true });
+  const extracted = content ? extractJsonObject(content) : null;
+  if (!extracted) log.warn("openrouter_json_missing", { finishReason, outputLength: content?.length ?? 0 });
+  return extracted;
 }

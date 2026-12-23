@@ -3,7 +3,7 @@ import { and, desc, eq, ne } from "drizzle-orm";
 
 import { analyzeSceneAlerts, summarizeVideo } from "#/lib/ai";
 import { createDatabase, schema } from "#/lib/database";
-import { createLogger } from "#/lib/logs";
+import { createLogger, describeError } from "#/lib/logs";
 import { selectRepresentativeFrames, type StoredDetectionRef } from "#/lib/monitoring/event-evidence";
 import {
   countByLabelFilter,
@@ -33,6 +33,7 @@ import {
   type WorkflowDetection,
 } from "#/lib/monitoring/roboflow";
 import { type EventAttachmentInput, recordEvent } from "#/lib/monitoring/utils";
+import { withinLimit } from "#/lib/rate-limit.server";
 import { isSampleAsset } from "#/lib/simulation/cctv";
 import { cachedSampleResult, cacheId, createSampleFrameSource, type SampleRef } from "#/lib/simulation/frames";
 import type { JsonObject } from "#/routes/(platform)/facility.$id/-helpers/types";
@@ -95,8 +96,7 @@ type FacilityProcessUpdate = {
 };
 
 function toProcessError(error: unknown): { name: string; message: string } {
-  if (error instanceof Error) return { name: error.name, message: error.message };
-  return { name: "WorkflowError", message: String(error) };
+  return { name: error instanceof Error ? error.name : "WorkflowError", message: describeError(error) };
 }
 
 export class Processor extends WorkflowEntrypoint<Env, ProcessorPayload> {
@@ -223,7 +223,7 @@ export class Processor extends WorkflowEntrypoint<Env, ProcessorPayload> {
         await this.beginStep(payload.processId, context.step.name, context.attempt);
         if (!payload.sample) throw new Error("Only simulated segments have a frame source.");
         const sample = payload.sample;
-        this.#log.info("running vision model", {
+        this.#log.info("vision_model_started", {
           pluginIds: group.plugins.map((entry) => entry.plugin.id),
           workspace: group.workflow.workspaceName,
           workflow: group.workflow.workflowId,
@@ -353,7 +353,12 @@ export class Processor extends WorkflowEntrypoint<Env, ProcessorPayload> {
         let error: string | null = null;
 
         // Simulated segments repeat with the loop, so their analysis is cached per chunk.
-        const cached = async <T>(kind: string, compute: () => Promise<T>): Promise<T> => {
+        // A camera's prompt is part of the cache key, so each edit to it costs one paid analysis per chunk.
+        const cached = async <T>(kind: string, analyze: () => Promise<T>): Promise<T> => {
+          const compute = async () => {
+            if (await withinLimit(this.env.SCENE_LIMIT, facilityId)) return analyze();
+            throw new Error("This facility reached its limit of new scene analyses per minute.");
+          };
           if (!payload.sample) return compute();
           const id = await cacheId({ guidance, visionContext, alertDescriptions, model: this.env.OPENROUTER_MODEL });
           const result = await cachedSampleResult(this.env.BUCKET, payload.sample, kind, id, compute, Boolean);
@@ -416,9 +421,9 @@ export class Processor extends WorkflowEntrypoint<Env, ProcessorPayload> {
             }
           }
         } catch (err) {
-          error = String(err);
-          this.#log.error("segment analysis failed", {
-            error,
+          error = describeError(err);
+          this.#log.error("segment_analysis_failed", {
+            error: err,
             segmentId: payload.segmentId,
             pluginIds: segmentPlugins.map((segmentPlugin) => segmentPlugin.plugin.id),
           });

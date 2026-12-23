@@ -28,7 +28,11 @@ export const localChatPersistence: ChatClientPersistence = {
   },
   setItem: (id, messages) => {
     if (typeof window === "undefined") return;
-    window.localStorage.setItem(chatStorageKey(id), JSON.stringify(messages));
+    try {
+      window.localStorage.setItem(chatStorageKey(id), JSON.stringify(messages));
+    } catch {
+      // The browser's storage is full or blocked. The chat still works; it only starts empty after a reload.
+    }
   },
   removeItem: (id) => {
     if (typeof window === "undefined") return;

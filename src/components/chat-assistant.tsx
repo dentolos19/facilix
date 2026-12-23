@@ -50,6 +50,15 @@ type MessagePart = UIMessage["parts"][number];
 type ToolCallPart = Extract<MessagePart, { type: "tool-call" }>;
 type ThinkingPart = Extract<MessagePart, { type: "thinking" }>;
 
+// Facility data can carry text that steers the model, and an image on another site would send that site whatever the
+// model put in its address, so only the app's own media is shown.
+const MARKDOWN_COMPONENTS = {
+  img: ({ src, alt }: React.ComponentProps<"img">) =>
+    typeof src === "string" && /^\/(assets|samples)\//.test(src) ? (
+      <img alt={alt ?? ""} loading="lazy" src={src} />
+    ) : null,
+};
+
 const SUGGESTED_QUESTIONS = [
   "Show me the facility layout and device map",
   "What needs my attention right now?",
@@ -173,7 +182,9 @@ function ActivityDetails({
         <div className="flex flex-col gap-2 text-xs leading-relaxed text-muted-foreground">
           {thinkingParts.map((part, index) => (
             <div className="whitespace-pre-wrap" key={`${messageId}-thinking-${index}`}>
-              <Streamdown>{part.content || "Reasoning through the facility data\u2026"}</Streamdown>
+              <Streamdown components={MARKDOWN_COMPONENTS}>
+                {part.content || "Reasoning through the facility data\u2026"}
+              </Streamdown>
             </div>
           ))}
         </div>
@@ -334,7 +345,7 @@ function ChatMessage({ message, isLatest, isLoading }: { message: UIMessage; isL
           return (
             <Bubble key={`${message.id}-text-${index}`} variant="ghost">
               <BubbleContent className="prose prose-sm max-w-none text-[0.9375rem] leading-7 dark:prose-invert">
-                <Streamdown>{part.content}</Streamdown>
+                <Streamdown components={MARKDOWN_COMPONENTS}>{part.content}</Streamdown>
               </BubbleContent>
             </Bubble>
           );
