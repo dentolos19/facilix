@@ -139,8 +139,10 @@ function MonitoringButton({ isMonitoringBusy, monitoringStatus, onToggleMonitori
       ) : (
         <PlayIcon data-icon="inline-start" />
       )}
-      {monitoringStatus === "stopping" || isRunning ? "Stop" : "Start"}
-      <span className="max-lg:sr-only">Monitoring</span>
+      <span>
+        {monitoringStatus === "stopping" || isRunning ? "Stop" : "Start"}
+        <span className="max-lg:sr-only"> Monitoring</span>
+      </span>
     </Button>
   );
 }

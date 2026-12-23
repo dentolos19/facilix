@@ -83,7 +83,11 @@ function RouteComponent() {
 
           <section aria-label="Summary" className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
             <MetricCard
-              detail={needAttention ? `${needAttention} need attention` : `${formatCount(totalZones, "zone")} in total`}
+              detail={
+                needAttention
+                  ? `${needAttention} ${needAttention === 1 ? "needs" : "need"} attention`
+                  : `${formatCount(totalZones, "zone")} in total`
+              }
               icon={Building2Icon}
               label="Facilities"
               tone={needAttention ? "warning" : "neutral"}

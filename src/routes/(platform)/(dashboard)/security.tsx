@@ -67,11 +67,15 @@ function RouteComponent() {
     camerasOf(analytics).map((camera) => ({ ...camera, facilityName: facility.name })),
   );
   const camerasOut = cameras.filter((camera) => camera.status !== "online");
-  const affected = scoped.filter(
+  const unaffected = scoped.filter(
     ({ analytics }) =>
-      countEvents(analytics, "error") + countEvents(analytics, "warn") > 0 ||
-      camerasOf(analytics).some((camera) => camera.status !== "online"),
-  ).length;
+      countEvents(analytics, "error") + countEvents(analytics, "warn") === 0 &&
+      camerasOf(analytics).every((camera) => camera.status === "online"),
+  );
+  const affected = scoped.length - unaffected.length;
+  // A facility that nothing reports from is not known to be clear.
+  const unknown = unaffected.filter(({ analytics }) => analytics.overallStatus === "unknown").length;
+  const clear = unaffected.length - unknown;
 
   const alerts = collectAlerts(scoped).filter((alert) => severityFilter === "all" || alert.severity === severityFilter);
   const volume = scoped
@@ -155,7 +159,7 @@ function RouteComponent() {
             />
             <div className="col-span-2 *:h-full lg:col-span-1">
               <MetricCard
-                detail={`${scoped.length - affected} clear`}
+                detail={unknown ? `${clear} clear, ${unknown} with no data` : `${clear} clear`}
                 icon={ShieldCheckIcon}
                 label="Facilities Affected"
                 value={`${affected} / ${scoped.length}`}
