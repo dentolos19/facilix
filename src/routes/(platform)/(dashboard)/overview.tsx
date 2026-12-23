@@ -100,7 +100,7 @@ function RouteComponent() {
     <div className="flex flex-1 flex-col gap-6 p-4 sm:p-6">
       <PlatformPageHeader
         className="flex-col items-stretch sm:flex-row sm:items-center"
-        description="Portfolio health, device coverage, and activity across your facilities"
+        description="Portfolio health, device coverage, and activity across your facilities."
         title="Overview"
       >
         <DashboardControls
@@ -288,7 +288,7 @@ function RouteComponent() {
                             {facilityPriorityEvents}
                           </TableCell>
                           <TableCell className="hidden text-muted-foreground lg:table-cell">
-                            {latestEvent ? formatTimestamp(latestEvent.createdAt) : "No activity"}
+                            {latestEvent ? formatTimestamp(latestEvent.createdAt) : "No Activity"}
                           </TableCell>
                           <TableCell>
                             <Button

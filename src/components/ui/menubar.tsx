@@ -7,7 +7,7 @@ import { cn } from "#/lib/utils";
 function Menubar({ className, ...props }: React.ComponentProps<typeof MenubarPrimitive.Root>) {
   return (
     <MenubarPrimitive.Root
-      className={cn("flex h-8 items-center gap-0.5 rounded-none border p-1", className)}
+      className={cn("flex h-8 items-center gap-0.5 rounded-none border p-1 pointer-coarse:h-12", className)}
       data-slot="menubar"
       {...props}
     />
@@ -34,7 +34,7 @@ function MenubarTrigger({ className, ...props }: React.ComponentProps<typeof Men
   return (
     <MenubarPrimitive.Trigger
       className={cn(
-        "flex items-center rounded-none px-1.5 py-[calc(--spacing(0.8))] text-xs font-medium outline-hidden select-none hover:bg-muted aria-expanded:bg-muted",
+        "flex items-center rounded-none px-1.5 py-[calc(--spacing(0.8))] text-xs font-medium outline-hidden select-none hover:bg-muted aria-expanded:bg-muted pointer-coarse:min-h-10",
         className,
       )}
       data-slot="menubar-trigger"

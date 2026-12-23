@@ -34,7 +34,7 @@ const NAV_MAIN = [
 export function AppSidebar() {
   const location = useLocation();
   const { state, toggleSidebar } = useSidebar();
-  const sidebarToggleLabel = state === "expanded" ? "Collapse sidebar" : "Expand sidebar";
+  const sidebarToggleLabel = state === "expanded" ? "Collapse Sidebar" : "Expand Sidebar";
 
   return (
     <Sidebar collapsible="icon">

@@ -20,9 +20,9 @@ export const Route = createFileRoute("/(platform)/(dashboard)/settings")({
 });
 
 const THEME_OPTIONS = [
-  { value: "system", label: "System", description: "Follow your device's theme setting" },
-  { value: "light", label: "Light", description: "Always use light mode" },
-  { value: "dark", label: "Dark", description: "Always use dark mode" },
+  { value: "system", label: "System", description: "Follow your device's theme setting." },
+  { value: "light", label: "Light", description: "Always use light mode." },
+  { value: "dark", label: "Dark", description: "Always use dark mode." },
 ] as const;
 
 const subscribeToHydration = () => () => {};
@@ -46,14 +46,14 @@ function Page() {
     refreshPreference((value) => value + 1);
   };
 
-  const handleLogout = async () => {
+  const handleSignOut = async () => {
     await signOut();
     navigate({ to: "/" });
   };
 
   return (
     <div className="flex flex-1 flex-col gap-6 p-6">
-      <PlatformPageHeader description="Manage your application preferences" title="Settings" />
+      <PlatformPageHeader description="Manage your application preferences." title="Settings" />
 
       <div className="flex flex-col gap-6">
         <Card>
@@ -96,7 +96,7 @@ function Page() {
               <div className="flex items-center justify-between gap-4">
                 <div>
                   <label className="text-sm font-medium" htmlFor="show-all-facilities">
-                    Show all facilities
+                    Show All Facilities
                   </label>
                   <p className="mt-1 text-xs text-muted-foreground">
                     Include facilities where you are not listed as a member on the Facilities page.
@@ -119,9 +119,9 @@ function Page() {
             <CardDescription>Manage your account actions.</CardDescription>
           </CardHeader>
           <CardContent>
-            <Button onClick={handleLogout} variant="destructive">
+            <Button onClick={handleSignOut} variant="destructive">
               <LogOutIcon className="size-4" />
-              Log Out
+              Sign Out
             </Button>
           </CardContent>
         </Card>

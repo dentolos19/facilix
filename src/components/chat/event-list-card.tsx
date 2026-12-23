@@ -16,7 +16,7 @@ export function EventListCard({ data }: { data: UiEventList }) {
     return (
       <div className="my-2 flex flex-col items-center gap-2 rounded-lg border border-border bg-muted/10 p-6 text-center">
         <InfoIcon className="size-6 text-muted-foreground/40" />
-        <p className="text-[11px] text-muted-foreground/60">No events to display</p>
+        <p className="text-[11px] text-muted-foreground">No events to display</p>
       </div>
     );
   }
@@ -35,7 +35,7 @@ export function EventListCard({ data }: { data: UiEventList }) {
                     <Icon className="size-3.5 shrink-0" />
                     <span className="text-xs leading-tight font-medium">{event.message}</span>
                   </div>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-muted-foreground/60">
+                  <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-muted-foreground">
                     {event.deviceName && <span>{event.deviceName}</span>}
                     {event.zoneName && <span>{event.zoneName}</span>}
                     <span>{new Date(event.createdAt).toLocaleString()}</span>
@@ -44,7 +44,7 @@ export function EventListCard({ data }: { data: UiEventList }) {
                 <div className="flex shrink-0 items-center gap-1">
                   {event.hasMedia && (
                     <span
-                      className="flex items-center gap-0.5 text-muted-foreground/50"
+                      className="flex items-center gap-0.5 text-muted-foreground"
                       title={`${event.mediaCount} attachment(s)`}
                     >
                       <ImageIcon className="size-3" />
@@ -59,7 +59,7 @@ export function EventListCard({ data }: { data: UiEventList }) {
       </div>
       {data.count > 15 && (
         <div className="border-t border-border/50 bg-muted/20 px-3 py-1.5 text-center">
-          <span className="text-[10px] text-muted-foreground/50">{data.count} events total</span>
+          <span className="text-[10px] text-muted-foreground">{data.count} events total</span>
         </div>
       )}
     </div>

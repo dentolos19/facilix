@@ -42,9 +42,9 @@ function Metric({
 }) {
   return (
     <div className="flex items-center gap-2 rounded border border-border/50 bg-muted/20 px-3 py-2">
-      <Icon className="size-4 shrink-0 text-muted-foreground/60" />
+      <Icon className="size-4 shrink-0 text-muted-foreground" />
       <div className="min-w-0">
-        <p className="text-[10px] leading-tight text-muted-foreground/60">{label}</p>
+        <p className="text-[10px] leading-tight text-muted-foreground">{label}</p>
         <p className={`text-sm font-semibold tabular-nums ${valueClass ?? "text-foreground"}`}>{value}</p>
       </div>
     </div>

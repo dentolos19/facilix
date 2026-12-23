@@ -11,7 +11,7 @@ export function MediaGalleryCard({ data }: { data: UiMediaGallery }) {
     return (
       <div className="my-2 flex flex-col items-center gap-2 rounded-lg border border-border bg-muted/10 p-6 text-center">
         <VideoIcon className="size-6 text-muted-foreground/40" />
-        <p className="text-[11px] text-muted-foreground/60">No media available</p>
+        <p className="text-[11px] text-muted-foreground">No media available</p>
       </div>
     );
   }
@@ -32,8 +32,8 @@ export function MediaGalleryCard({ data }: { data: UiMediaGallery }) {
             >
               {entry.kind === "video" ? (
                 <div className="flex size-full flex-col items-center justify-center gap-1">
-                  <VideoIcon className="size-5 text-muted-foreground/50" />
-                  <span className="text-[8px] text-muted-foreground/40">
+                  <VideoIcon className="size-5 text-muted-foreground" />
+                  <span className="text-[8px] text-muted-foreground">
                     {entry.durationSec ? `${entry.durationSec}s` : "Video"}
                   </span>
                 </div>
@@ -58,7 +58,7 @@ export function MediaGalleryCard({ data }: { data: UiMediaGallery }) {
         </div>
         {data.entries.length > 12 && (
           <div className="border-t border-border/50 bg-muted/20 px-3 py-1.5 text-center">
-            <span className="text-[10px] text-muted-foreground/50">{data.entries.length} media files total</span>
+            <span className="text-[10px] text-muted-foreground">{data.entries.length} media files total</span>
           </div>
         )}
       </div>

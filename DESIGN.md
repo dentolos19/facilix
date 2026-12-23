@@ -35,4 +35,7 @@ Facilix should read as a professional facility monitoring console: dense, neutra
 - Prefer existing primitives in `src/components/ui` before adding new ones, and add new primitives with the shadcn CLI.
 - Most panels and primitives use square corners (`rounded-none`). Keep `rounded-full` for status dots and spinners.
 - Dense editor panels use small text sizes such as `text-[10px]` and `text-[11px]` with muted foreground colors.
+- Use `text-muted-foreground` at full strength for text; lighter shades fail AA contrast and are only for decorative icons.
+- Primitives grow to 40 px on touch screens through `pointer-coarse:`, so keep new controls on them.
+- Ask before deleting with `ConfirmDialog`, and fill a page that fails to load with `LoadFailed`.
 - Use `font-mono` for identifiers, measurements, and timestamps.

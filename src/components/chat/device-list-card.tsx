@@ -3,10 +3,10 @@ import { ActivityIcon, AlertTriangleIcon, CpuIcon, WifiOffIcon } from "lucide-re
 import type { UiDeviceEntry } from "#/lib/chat/ui";
 
 const STATUS_STYLES: Record<string, { bg: string; dot: string }> = {
-  online: { bg: "bg-green-500/10 text-green-600", dot: "bg-green-500" },
-  degraded: { bg: "bg-amber-500/10 text-amber-600", dot: "bg-amber-500" },
-  error: { bg: "bg-red-500/10 text-red-600", dot: "bg-red-500" },
-  offline: { bg: "bg-red-500/10 text-red-600", dot: "bg-red-500" },
+  online: { bg: "bg-green-500/10 text-green-700 dark:text-green-400", dot: "bg-green-500" },
+  degraded: { bg: "bg-amber-500/10 text-amber-700 dark:text-amber-400", dot: "bg-amber-500" },
+  error: { bg: "bg-red-500/10 text-red-700 dark:text-red-400", dot: "bg-red-500" },
+  offline: { bg: "bg-red-500/10 text-red-700 dark:text-red-400", dot: "bg-red-500" },
 };
 
 function StatusBadge({ status }: { status: string }) {
@@ -26,7 +26,7 @@ export function DeviceListCard({ data }: { data: UiDeviceEntry[] }) {
     return (
       <div className="my-2 flex flex-col items-center gap-2 rounded-lg border border-border bg-muted/10 p-6 text-center">
         <CpuIcon className="size-6 text-muted-foreground/40" />
-        <p className="text-[11px] text-muted-foreground/60">No devices configured</p>
+        <p className="text-[11px] text-muted-foreground">No devices configured</p>
       </div>
     );
   }
@@ -43,7 +43,7 @@ export function DeviceListCard({ data }: { data: UiDeviceEntry[] }) {
                   <span className="text-sm leading-tight font-medium">{device.name}</span>
                   <StatusBadge status={device.status} />
                 </div>
-                <div className="flex items-center gap-2 text-[11px] text-muted-foreground/70">
+                <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
                   <span>{device.type}</span>
                   {device.zoneName && (
                     <>
@@ -53,7 +53,7 @@ export function DeviceListCard({ data }: { data: UiDeviceEntry[] }) {
                   )}
                 </div>
                 {reading && (
-                  <div className="mt-1 flex items-center gap-3 text-[10px] text-muted-foreground/60">
+                  <div className="mt-1 flex items-center gap-3 text-[10px] text-muted-foreground">
                     <span>
                       {reading.sensorType}: {reading.value}
                       {reading.unit}
@@ -79,7 +79,7 @@ export function DeviceListCard({ data }: { data: UiDeviceEntry[] }) {
       </div>
       {data.length > 10 && (
         <div className="border-t border-border/50 bg-muted/20 px-3 py-1.5 text-center">
-          <span className="text-[10px] text-muted-foreground/50">{data.length} devices total</span>
+          <span className="text-[10px] text-muted-foreground">{data.length} devices total</span>
         </div>
       )}
     </div>

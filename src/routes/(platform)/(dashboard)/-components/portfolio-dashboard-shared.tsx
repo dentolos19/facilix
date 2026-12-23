@@ -112,7 +112,7 @@ export function MetricCard({
     <Card size="sm">
       <CardHeader>
         <CardDescription className="flex items-center gap-1.5">
-          <Icon className="size-3.5 text-muted-foreground/60" />
+          <Icon className="size-3.5 text-muted-foreground" />
           {label}
         </CardDescription>
       </CardHeader>
@@ -208,7 +208,7 @@ export function PortfolioError({ message, onRetry }: { message: string; onRetry:
         <EmptyMedia variant="icon">
           <AlertCircleIcon />
         </EmptyMedia>
-        <EmptyTitle>Facility data is unavailable</EmptyTitle>
+        <EmptyTitle>Facility Data Unavailable</EmptyTitle>
         <EmptyDescription>{message}</EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
@@ -228,7 +228,7 @@ export function PortfolioEmpty() {
         <EmptyMedia variant="icon">
           <Building2Icon />
         </EmptyMedia>
-        <EmptyTitle>No facilities to summarize</EmptyTitle>
+        <EmptyTitle>No Facilities to Summarize</EmptyTitle>
         <EmptyDescription>Create a facility and add monitoring devices to populate this page.</EmptyDescription>
       </EmptyHeader>
       <EmptyContent>

@@ -164,10 +164,10 @@ function Page() {
           <div className="flex flex-wrap gap-2">
             <Select onValueChange={setFacilityId} value={facilityId}>
               <SelectTrigger className="w-44">
-                <SelectValue placeholder="All facilities" />
+                <SelectValue placeholder="All Facilities" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All facilities</SelectItem>
+                <SelectItem value="all">All Facilities</SelectItem>
                 {facilities.map(({ id, name }) => (
                   <SelectItem key={id} value={id}>
                     {name}
@@ -177,10 +177,10 @@ function Page() {
             </Select>
             <Select onValueChange={(value) => setStatus(value as FacilityProcessStatus | "all")} value={status}>
               <SelectTrigger className="w-36">
-                <SelectValue placeholder="All statuses" />
+                <SelectValue placeholder="All Statuses" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All statuses</SelectItem>
+                <SelectItem value="all">All Statuses</SelectItem>
                 {PROCESS_STATUSES.map((item) => (
                   <SelectItem key={item} value={item}>
                     {statusLabel(item)}

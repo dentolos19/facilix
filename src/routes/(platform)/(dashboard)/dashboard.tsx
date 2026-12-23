@@ -58,7 +58,7 @@ function FacilityLayoutPreview({ data }: { data: CanvasLayoutData }) {
 
   if (items.length === 0) {
     return (
-      <div className="flex h-40 items-center justify-center border-b bg-muted/20 text-[10px] text-muted-foreground/50">
+      <div className="flex h-40 items-center justify-center border-b bg-muted/20 text-[10px] text-muted-foreground">
         No layout yet
       </div>
     );
@@ -160,7 +160,7 @@ function Page() {
         }
       }
     } catch {
-      setError("Failed to load facilities. Please try again.");
+      setError("Unable to load your facilities. Please try again.");
     } finally {
       setIsLoading(false);
     }
@@ -182,7 +182,7 @@ function Page() {
       e.preventDefault();
 
       if (!newFacilityName.trim()) {
-        toast.error("Please enter a facility name");
+        toast.error("Please enter a facility name.");
         return;
       }
 
@@ -200,9 +200,9 @@ function Page() {
         setNewFacilityName("");
         setNewFacilityLayoutImage(null);
         setIsSheetOpen(false);
-        toast.success(initialItems ? "Facility and layout created" : "Facility created successfully");
+        toast.success(initialItems ? "Facility and layout created." : "Facility created.");
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : "Failed to create facility");
+        toast.error(error instanceof Error ? error.message : "Unable to create the facility. Please try again.");
       } finally {
         setIsCreating(false);
       }
@@ -212,7 +212,7 @@ function Page() {
 
   return (
     <div className="flex flex-1 flex-col gap-6 p-6">
-      <PlatformPageHeader description="Manage your facilities and their devices" title="Facilities">
+      <PlatformPageHeader description="Manage your facilities and their devices." title="Facilities">
         <Sheet onOpenChange={setIsSheetOpen} open={isSheetOpen}>
           <SheetTrigger asChild>
             <Button size="sm">
@@ -239,7 +239,7 @@ function Page() {
                   />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="facility-layout-image">Layout image</FieldLabel>
+                  <FieldLabel htmlFor="facility-layout-image">Layout Image</FieldLabel>
                   <Input
                     accept="image/jpeg,image/png,image/webp"
                     disabled={isCreating}
@@ -264,7 +264,7 @@ function Page() {
                   {isCreating ? (
                     <>
                       <Loader2Icon className="animate-spin" />
-                      {newFacilityLayoutImage ? "Generating layout..." : "Creating..."}
+                      {newFacilityLayoutImage ? "Generating Layout…" : "Creating…"}
                     </>
                   ) : newFacilityLayoutImage ? (
                     "Create Facility and Layout"
@@ -285,7 +285,7 @@ function Page() {
           <p className="text-sm font-medium text-destructive">{error}</p>
           <Button onClick={fetchFacilities} size="sm" variant="outline">
             <RefreshCwIcon />
-            Retry
+            Try Again
           </Button>
         </div>
       ) : facilities.length === 0 ? (
@@ -294,7 +294,7 @@ function Page() {
             <EmptyMedia variant="icon">
               <Building2Icon />
             </EmptyMedia>
-            <EmptyTitle>No facilities yet</EmptyTitle>
+            <EmptyTitle>No Facilities Yet</EmptyTitle>
             <EmptyDescription>
               Get started by creating your first facility to manage devices and monitoring.
             </EmptyDescription>

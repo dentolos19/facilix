@@ -27,6 +27,14 @@ Starting monitoring on a facility stores a schedule in its `Observer` Durable Ob
 - Define tables in [`src/lib/database/schema.ts`](../../src/lib/database/schema.ts), then run `bun scripts/generate.ts --name <change>`. drizzle-kit keeps its journal in `drizzle/meta`, and the script moves the new SQL file into `migrations/`, which Alchemy applies on the next `just start` or `just deploy`. Never edit or rename a migration that has been deployed.
 - D1 is SQLite and has no interactive transactions. Send related statements as one `batch`, which D1 applies atomically.
 
+- A statement takes at most 100 bound parameters. Insert rows in chunks, and match many IDs with `idList` from [`src/lib/database/index.ts`](../../src/lib/database/index.ts).
+
+## Access, Errors, and Limits
+
+- A user sees only the facilities they are a member of; admins see all. The pages' redirects only decide what to show, so every server function, route, and WebSocket checks the session and membership itself. The Worker checks a WebSocket in [`src/lib/observer.server.ts`](../../src/lib/observer.server.ts) before it reaches the `Observer`, which does not check again.
+- The text of an `HttpError` reaches the user. Anything else is logged as one JSON object and replaced with a generic message.
+- Rate limit bindings in `alchemy.run.ts` cap sign-ins per IP, chat and layout imports per user, and scene analyses per facility. A limiter that fails lets the request through. The namespace IDs 1700 to 1799 belong to Facilix, since IDs are shared across the Cloudflare account.
+
 ## Bindings and Secrets
 
 Bindings and secrets are declared on the Worker's `env` in `alchemy.run.ts`. Code reads them with `import { env } from "cloudflare:workers"`. [`src/worker-env.ts`](../../src/worker-env.ts) types `Env` from the stack, so there is no generated types file.
@@ -34,6 +42,6 @@ Bindings and secrets are declared on the Worker's `env` in `alchemy.run.ts`. Cod
 ## Checks
 
 - `just check` runs lint fixes, formatting, and type checks with Bun. It can rewrite files.
-- `just test` runs the suites in `tests/*.test.ts`. They use `bun:sqlite` with the migrations applied and in-memory stand-ins for R2 and `fetch`, so they need no services.
+- `just test` runs the suites in `tests/*.test.ts`. They use `bun:sqlite` with the migrations and D1's limits applied, and in-memory stand-ins for R2 and `fetch`, so they need no services.
 - `just secure` runs the [security checks](security-checks.md).
 - The [Quality Gate](../../.github/workflows/test.yml) runs `just check` and `just test` on pull requests and before every deployment.

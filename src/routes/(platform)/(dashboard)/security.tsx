@@ -122,7 +122,7 @@ function RouteComponent() {
     <div className="flex flex-1 flex-col gap-6 p-4 sm:p-6">
       <PlatformPageHeader
         className="flex-col items-stretch sm:flex-row sm:items-center"
-        description="Alert triage, camera coverage, and security posture across your facilities"
+        description="Alert triage, camera coverage, and security posture across your facilities."
         title="Security"
       >
         <div className="flex w-full flex-wrap items-center justify-start gap-2 sm:w-auto sm:justify-end">
@@ -136,11 +136,11 @@ function RouteComponent() {
           <Select onValueChange={setFacilityFilter} value={facilityFilter}>
             <SelectTrigger aria-label="Filter by facility" className="max-w-48" size="sm">
               <Building2Icon />
-              <SelectValue placeholder="All facilities" />
+              <SelectValue placeholder="All Facilities" />
             </SelectTrigger>
             <SelectContent align="end">
               <SelectGroup>
-                <SelectItem value="all">All facilities</SelectItem>
+                <SelectItem value="all">All Facilities</SelectItem>
                 {facilities.map(({ facility }) => (
                   <SelectItem key={facility.id} value={facility.id}>
                     {facility.name}
@@ -204,7 +204,7 @@ function RouteComponent() {
               <CardContent>
                 <div className="h-64">
                   {facilityAlertVolume.length === 0 ? (
-                    <ChartEmpty label="No warning or critical events in this period" />
+                    <ChartEmpty label="No warning or critical events in this period." />
                   ) : (
                     <ChartContainer className="h-full min-h-64 w-full" config={alertChartConfig}>
                       <BarChart
@@ -259,7 +259,7 @@ function RouteComponent() {
                       <span className="min-w-0 flex-1">
                         <span className="block truncate font-medium">{device.name}</span>
                         <span className="block truncate text-[10px] text-muted-foreground">
-                          {device.facilityName} · {device.zoneName ?? "Unassigned zone"}
+                          {device.facilityName} · {device.zoneName ?? "Unassigned Zone"}
                         </span>
                       </span>
                       <StatusBadge status={device.status} />

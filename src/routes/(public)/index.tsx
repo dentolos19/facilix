@@ -55,19 +55,19 @@ const features = [
 const steps = [
   {
     step: "01",
-    title: "Upload your floorplan",
+    title: "Upload Your Floorplan",
     description:
       "Drop in a PDF, PNG, or CAD file of your factory layout. Facilix processes it into a scalable interactive canvas.",
   },
   {
     step: "02",
-    title: "Place & configure devices",
+    title: "Place and Configure Devices",
     description:
       "Drag CCTV cameras, sensors, gateways, and trackers onto the map. Set behavior rules, thresholds, and alert conditions.",
   },
   {
     step: "03",
-    title: "Monitor in real time",
+    title: "Monitor in Real Time",
     description:
       "Watch live status updates, environmental readings, security alerts, and logistics events — all overlaid on your digital twin.",
   },
@@ -77,7 +77,7 @@ function Home() {
   const { data: session } = useSession();
 
   return (
-    <div className="flex flex-col">
+    <main className="flex flex-col">
       {/* ──────── Navigation ──────── */}
       <header className="sticky top-0 z-50 flex h-16 items-center justify-between border-b border-border bg-background/80 px-6 backdrop-blur-sm md:px-10">
         <div className="flex items-center gap-2">
@@ -96,12 +96,12 @@ function Home() {
             <>
               <Button asChild size="sm" variant="ghost">
                 <Link search={{ mode: "login" }} to="/auth">
-                  Sign in
+                  Sign In
                 </Link>
               </Button>
               <Button asChild size="sm">
                 <Link search={{ mode: "register" }} to="/auth">
-                  Get started
+                  Get Started
                 </Link>
               </Button>
             </>
@@ -144,20 +144,20 @@ function Home() {
           <div className="mt-10 flex flex-wrap items-center justify-center gap-4">
             {session ? (
               <Button asChild size="lg">
-                <Link to="/auth">
-                  Open dashboard <ChevronRight className="ml-1 h-4 w-4" />
+                <Link to="/dashboard">
+                  Open Dashboard <ChevronRight className="ml-1 h-4 w-4" />
                 </Link>
               </Button>
             ) : (
               <>
                 <Button asChild size="lg">
                   <Link search={{ mode: "register" }} to="/auth">
-                    Start mapping your factory <ChevronRight className="ml-1 h-4 w-4" />
+                    Start Mapping Your Factory <ChevronRight className="ml-1 h-4 w-4" />
                   </Link>
                 </Button>
                 <Button asChild size="lg" variant="outline">
                   <Link search={{ mode: "login" }} to="/auth">
-                    Sign in
+                    Sign In
                   </Link>
                 </Button>
               </>
@@ -170,7 +170,7 @@ function Home() {
       <section className="mx-auto w-full max-w-6xl px-6 py-20 md:py-28">
         <div className="mb-14 text-center">
           <h2 className="font-heading text-3xl font-bold tracking-tight md:text-4xl">
-            Everything you need to monitor your facility
+            Everything You Need to Monitor Your Facility
           </h2>
           <p className="mt-3 text-muted-foreground">
             A unified canvas for floorplan-based device management and live operations.
@@ -200,7 +200,7 @@ function Home() {
       <section className="border-y border-border bg-muted/30">
         <div className="mx-auto max-w-6xl px-6 py-20 md:py-28">
           <div className="mb-14 text-center">
-            <h2 className="font-heading text-3xl font-bold tracking-tight md:text-4xl">From blueprint to live view</h2>
+            <h2 className="font-heading text-3xl font-bold tracking-tight md:text-4xl">From Blueprint to Live View</h2>
             <p className="mt-3 text-muted-foreground">Three steps to get your digital twin running.</p>
           </div>
 
@@ -222,10 +222,10 @@ function Home() {
       <section className="mx-auto w-full max-w-6xl px-6 py-20 md:py-28">
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
           {[
-            { label: "Devices per floorplan", value: "Unlimited", icon: Layers },
-            { label: "AI detection models", value: "Custom", icon: Brain },
-            { label: "Alert response time", value: "< 1s", icon: Activity },
-            { label: "Facility types", value: "Any", icon: Factory },
+            { label: "Devices per Floorplan", value: "Unlimited", icon: Layers },
+            { label: "AI Detection Models", value: "Custom", icon: Brain },
+            { label: "Alert Response Time", value: "< 1s", icon: Activity },
+            { label: "Facility Types", value: "Any", icon: Factory },
           ].map((stat) => {
             const Icon = stat.icon;
             return (
@@ -245,14 +245,14 @@ function Home() {
           <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl border border-border bg-card">
             <Shield className="h-6 w-6 text-foreground" />
           </div>
-          <h2 className="font-heading text-2xl font-bold tracking-tight md:text-3xl">Built for operational security</h2>
+          <h2 className="font-heading text-2xl font-bold tracking-tight md:text-3xl">Built for Operational Security</h2>
           <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted-foreground">
             Role-based access, encrypted telemetry, and on-premises deployment options. Facilix is designed from the
             ground up for food safety compliance and industrial security requirements.
           </p>
           <Button asChild className="mt-6" size="sm" variant="outline">
             <Link search={{ mode: "register" }} to="/auth">
-              Start building <ChevronRight className="ml-1 h-3 w-3" />
+              Start Building <ChevronRight className="ml-1 h-3 w-3" />
             </Link>
           </Button>
         </div>
@@ -265,6 +265,6 @@ function Home() {
           <span className="hidden sm:inline">Nanyang Polytechnic x SCCCI</span>
         </div>
       </footer>
-    </div>
+    </main>
   );
 }

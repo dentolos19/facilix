@@ -14,7 +14,7 @@ export function SensorHistoryCard({ data }: { data: UiSensorHistory }) {
     return (
       <div className="my-2 flex flex-col items-center gap-2 rounded-lg border border-border bg-muted/10 p-6 text-center">
         <ActivityIcon className="size-6 text-muted-foreground/40" />
-        <p className="text-[11px] text-muted-foreground/60">No sensor readings available</p>
+        <p className="text-[11px] text-muted-foreground">No sensor readings available</p>
       </div>
     );
   }
@@ -42,7 +42,7 @@ export function SensorHistoryCard({ data }: { data: UiSensorHistory }) {
                   {latest.unit}
                 </span>
               </div>
-              <p className="mt-0.5 text-[10px] text-muted-foreground/60">
+              <p className="mt-0.5 text-[10px] text-muted-foreground">
                 {latest.sensorType}
                 {latest.batteryPct != null && ` · Battery ${latest.batteryPct.toFixed(0)}%`}
               </p>

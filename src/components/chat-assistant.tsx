@@ -210,7 +210,7 @@ function ActivityDetails({
                 </MarkerIcon>
                 <MarkerContent className="flex flex-col gap-0.5">
                   <span>{complete ? presentation.completeLabel : presentation.activeLabel}</span>
-                  {detail ? <span className="line-clamp-2 text-muted-foreground/70">{detail}</span> : null}
+                  {detail ? <span className="line-clamp-2 text-muted-foreground">{detail}</span> : null}
                 </MarkerContent>
               </Marker>
             );

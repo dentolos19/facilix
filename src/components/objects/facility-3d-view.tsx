@@ -174,7 +174,7 @@ function SceneContent({
 function SceneLoading() {
   return (
     <div className="flex h-full w-full items-center justify-center">
-      <span className="text-xs text-muted-foreground/50">Loading 3D view…</span>
+      <span className="text-xs text-muted-foreground">Loading 3D view…</span>
     </div>
   );
 }

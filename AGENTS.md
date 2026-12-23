@@ -24,6 +24,7 @@ TanStack Start with React 19 on Cloudflare Workers (D1, R2, Durable Objects, and
 
 - Declare Worker bindings and secrets in [`alchemy.run.ts`](alchemy.run.ts), list each secret in `.env.template`, and add it to the `dev` and `prod` environments of the Facilix Infisical project. Keep production resource names unchanged, since they match the resources deployed before Alchemy, and never give the App the name of a live Worker. Monitoring history is deleted after `RETENTION_DAYS` in [`src/lib/retention.ts`](src/lib/retention.ts); never prune reference data. See [0002](docs/decisions/0002-alchemy-and-infisical.md).
 - Define the database schema in [`src/lib/database/schema.ts`](src/lib/database/schema.ts), generate migrations into `migrations/` with `bun scripts/generate.ts --name <name>`, and never edit or rename one that has been deployed.
+- Check membership on the server for every facility, device, and asset, with the helpers in [`src/lib/functions/access.ts`](src/lib/functions/access.ts), and give every server function the `handleErrors` middleware. See [Access, Errors, and Limits](docs/guides/development.md#access-errors-and-limits).
 - Keep the sample catalog in [`samples/videos.json`](samples/videos.json) and its videos in Git LFS. After changing a sample, run `just samples` again for each bucket. Never delete assets under `samples/` in R2, since every facility shares them. See [0003](docs/decisions/0003-cloudflare-media-services.md).
 
 ## Documentation
