@@ -3,8 +3,8 @@ import { useEffect, useState } from "react";
 
 import type { DeviceDetail } from "#/lib/functions/facility";
 import { getLatestSensorReading } from "#/lib/functions/sensors";
+import { Route as DeviceRoute } from "#/routes/(platform)/device.$id/index";
 
-import { Route as DeviceRoute } from "../index";
 import { DeviceDetailShell, DeviceInformationCard, DevicePropertiesCard } from "./device-details";
 import { DeviceLogs } from "./device-logs";
 
@@ -54,22 +54,14 @@ export function SensorDeviceDetail({ device }: { device: DeviceDetail }) {
           setReading(result);
         }
       } catch {
-        // Sensor offline — keep defaults
+        // Keep the last reading; the next poll may succeed.
       } finally {
         if (!cancelled) setLoading(false);
       }
     }
 
-    load();
-
-    const interval = setInterval(async () => {
-      try {
-        const result = await getLatestSensorReading({ data: { facilityId, deviceId } });
-        if (!cancelled) setReading(result);
-      } catch {
-        // ignore
-      }
-    }, 10_000);
+    void load();
+    const interval = setInterval(() => void load(), 10_000);
 
     return () => {
       cancelled = true;
@@ -142,10 +134,7 @@ function SensorLiveTab({
   threshold: number;
   unit: string;
 }) {
-  const value = reading?.value ?? 0;
-  const isAboveThreshold = value > threshold;
-  const batteryPct = reading?.batteryPct ?? 0;
-  const signalRssi = reading?.signalRssiDbm ?? 0;
+  const isAboveThreshold = reading !== null && threshold > 0 && reading.value > threshold;
 
   const sensorType = String(device.data.sensorType ?? "unknown");
   const simulationDeviceId = String(device.data.simulationDeviceId ?? "");
@@ -170,12 +159,15 @@ function SensorLiveTab({
                       isAboveThreshold ? "text-red-500" : "text-foreground"
                     }`}
                   >
-                    {value.toFixed(1)}
+                    {reading ? reading.value.toFixed(1) : "—"}
                   </span>
-                  <span className="text-lg text-muted-foreground/60">{unit}</span>
+                  <span className="text-lg text-muted-foreground">{unit}</span>
                 </div>
+                {!reading && (
+                  <p className="text-xs text-muted-foreground">No readings yet. Start monitoring to collect them.</p>
+                )}
                 {reading?.secondaryValue != null && (
-                  <p className="mt-1 text-[11px] text-muted-foreground/50">
+                  <p className="mt-1 text-[11px] text-muted-foreground">
                     {reading.secondaryValue.toFixed(1)} {reading.secondaryUnit ?? ""}
                   </p>
                 )}
@@ -186,7 +178,7 @@ function SensorLiveTab({
                   </p>
                 )}
                 {reading?.timestamp && (
-                  <p className="mt-2 text-[10px] text-muted-foreground/40">
+                  <p className="mt-2 text-[10px] text-muted-foreground">
                     Last updated: {new Date(reading.timestamp).toLocaleString()}
                   </p>
                 )}
@@ -195,21 +187,25 @@ function SensorLiveTab({
 
             <div className="grid shrink-0 grid-cols-3 gap-3">
               <div className="rounded-none border border-border bg-muted/20 p-3">
-                <div className="flex items-center gap-1.5 text-muted-foreground/60">
+                <div className="flex items-center gap-1.5 text-muted-foreground">
                   <BatteryIcon className="size-3" />
                   <span className="text-[10px] font-medium uppercase">Battery</span>
                 </div>
-                <p className="mt-1 text-sm font-medium text-foreground/80 tabular-nums">{batteryPct.toFixed(0)}%</p>
+                <p className="mt-1 text-sm font-medium text-foreground/80 tabular-nums">
+                  {reading?.batteryPct == null ? "—" : `${reading.batteryPct.toFixed(0)}%`}
+                </p>
               </div>
               <div className="rounded-none border border-border bg-muted/20 p-3">
-                <div className="flex items-center gap-1.5 text-muted-foreground/60">
+                <div className="flex items-center gap-1.5 text-muted-foreground">
                   <WifiIcon className="size-3" />
                   <span className="text-[10px] font-medium uppercase">Signal</span>
                 </div>
-                <p className="mt-1 text-sm font-medium text-foreground/80 tabular-nums">{signalRssi} dBm</p>
+                <p className="mt-1 text-sm font-medium text-foreground/80 tabular-nums">
+                  {reading?.signalRssiDbm == null ? "—" : `${reading.signalRssiDbm} dBm`}
+                </p>
               </div>
               <div className="rounded-none border border-border bg-muted/20 p-3">
-                <div className="flex items-center gap-1.5 text-muted-foreground/60">
+                <div className="flex items-center gap-1.5 text-muted-foreground">
                   <ActivityIcon className="size-3" />
                   <span className="text-[10px] font-medium uppercase">Status</span>
                 </div>

@@ -39,14 +39,14 @@ export function DeviceDetailShell({
   return (
     <div className="flex h-dvh min-h-0 min-w-0 flex-col overflow-hidden">
       <div className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-3">
-        <Link params={{ id: device.facilityId }} to="/facility/$id">
-          <Button aria-label="Back to facility" size="icon-sm" variant="ghost">
+        <Button asChild size="icon-sm" variant="ghost">
+          <Link aria-label="Back to Facility" params={{ id: device.facilityId }} to="/facility/$id">
             <ArrowLeftIcon className="size-4" />
-          </Button>
-        </Link>
+          </Link>
+        </Button>
         <div className="min-w-0">
           <h1 className="truncate font-heading text-sm font-medium text-foreground">{device.name}</h1>
-          <p className="truncate text-[11px] text-muted-foreground/60">
+          <p className="truncate text-[11px] text-muted-foreground">
             {subtitle ?? (
               <>
                 {device.facilityName} &middot; {device.type}
@@ -70,14 +70,14 @@ export function DeviceDetailLayout({ device, subtitle, children, sidebar, status
   return (
     <div className="flex h-dvh min-h-0 flex-col gap-4 p-6">
       <div className="flex shrink-0 items-center gap-3">
-        <Link params={{ id: device.facilityId }} to="/facility/$id">
-          <Button aria-label="Back to facility" size="icon-sm" variant="ghost">
+        <Button asChild size="icon-sm" variant="ghost">
+          <Link aria-label="Back to Facility" params={{ id: device.facilityId }} to="/facility/$id">
             <ArrowLeftIcon className="size-4" />
-          </Button>
-        </Link>
+          </Link>
+        </Button>
         <div className="min-w-0">
           <h1 className="truncate font-heading text-sm font-medium text-foreground">{device.name}</h1>
-          <p className="truncate text-[11px] text-muted-foreground/60">
+          <p className="truncate text-[11px] text-muted-foreground">
             {subtitle ?? (
               <>
                 {device.facilityName} &middot; {device.type}
@@ -137,7 +137,7 @@ export function DeviceInformationCard({ device }: { device: DeviceDetail }) {
         <InfoRow label="Facility" value={device.facilityName} />
         {device.notes && (
           <div className="flex flex-col gap-0.5">
-            <dt className="text-muted-foreground/60">Notes</dt>
+            <dt className="text-muted-foreground">Notes</dt>
             <dd className="text-foreground/70">{device.notes}</dd>
           </div>
         )}
@@ -166,7 +166,7 @@ export function DevicePropertiesCard({ properties = [] }: { properties?: DeviceI
 function InfoRow({ label, value, monospace }: DeviceInfoProperty) {
   return (
     <div className="flex items-start justify-between gap-3">
-      <dt className="shrink-0 text-muted-foreground/60">{label}</dt>
+      <dt className="shrink-0 text-muted-foreground">{label}</dt>
       <dd
         className={
           monospace ? "text-right font-mono break-all text-foreground/80" : "text-right break-words text-foreground/80"
@@ -179,10 +179,10 @@ function InfoRow({ label, value, monospace }: DeviceInfoProperty) {
 }
 
 const STATUS_STYLES: Record<string, { bg: string; dot: string }> = {
-  online: { bg: "bg-green-500/10 text-green-600", dot: "bg-green-500" },
-  degraded: { bg: "bg-amber-500/10 text-amber-600", dot: "bg-amber-500" },
-  error: { bg: "bg-red-500/10 text-red-600", dot: "bg-red-500" },
-  offline: { bg: "bg-red-500/10 text-red-600", dot: "bg-red-500" },
+  online: { bg: "bg-green-500/10 text-green-700 dark:text-green-400", dot: "bg-green-500" },
+  degraded: { bg: "bg-amber-500/10 text-amber-700 dark:text-amber-400", dot: "bg-amber-500" },
+  error: { bg: "bg-red-500/10 text-red-700 dark:text-red-400", dot: "bg-red-500" },
+  offline: { bg: "bg-red-500/10 text-red-700 dark:text-red-400", dot: "bg-red-500" },
 };
 
 export function DeviceStatusBadge({ status }: { status: string }) {

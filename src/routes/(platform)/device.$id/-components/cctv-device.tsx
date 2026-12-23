@@ -5,9 +5,9 @@ import { Switch } from "#/components/ui/switch";
 import type { DeviceDetail } from "#/lib/functions/facility";
 import { getPlugin, normalizePlugins } from "#/lib/monitoring/plugins";
 import { getSimulationStream, type SimulationStream } from "#/lib/simulation/cctv";
+import { Route as DeviceRoute } from "#/routes/(platform)/device.$id/index";
 import { CctvPlayer } from "#/routes/(platform)/facility.$id/-components/cctv-player";
 
-import { Route as DeviceRoute } from "../index";
 import { CctvDetectionsTab } from "./cctv-detections";
 import { CctvPlaybackTab } from "./cctv-playback";
 import { DeviceDetailShell, DeviceInformationCard, DevicePropertiesCard } from "./device-details";
@@ -133,11 +133,11 @@ function CctvCaptureSettingsCard({ device }: { device: DeviceDetail }) {
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
             <p className="text-[11px] font-medium text-foreground/80">Segments</p>
-            <p className="text-[10px] leading-snug text-muted-foreground/60">
+            <p className="text-[10px] leading-snug text-muted-foreground">
               Continuous recording, {segments.durationSec ?? 30}s per segment
             </p>
           </div>
-          <span className="shrink-0 rounded bg-green-500/10 px-1.5 py-0.5 text-[10px] font-medium text-green-600">
+          <span className="shrink-0 rounded bg-green-500/10 px-1.5 py-0.5 text-[10px] font-medium text-green-700 dark:text-green-400">
             On
           </span>
         </div>
@@ -163,7 +163,7 @@ function CctvOptionsCard({
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <p className="text-[11px] font-medium text-foreground/80">Live object detection</p>
-          <p className="mt-0.5 text-[10px] leading-snug text-muted-foreground/60">
+          <p className="mt-0.5 text-[10px] leading-snug text-muted-foreground">
             Draw MediaPipe labels and bounding boxes on the live feed.
           </p>
         </div>
@@ -176,7 +176,7 @@ function CctvOptionsCard({
         />
       </div>
       {disabled && (
-        <p className="mt-2 text-[10px] text-muted-foreground/50">Connect a stream before enabling detection.</p>
+        <p className="mt-2 text-[10px] text-muted-foreground">Connect a stream before enabling detection.</p>
       )}
     </section>
   );
@@ -203,13 +203,13 @@ function CctvIntelligencePluginsCard({ device }: { device: DeviceDetail }) {
         <h2 className="font-heading text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
           Intelligence Plugins
         </h2>
-        <span className="text-[10px] text-muted-foreground/60">
+        <span className="text-[10px] text-muted-foreground">
           {installed.length === 0 ? "None" : `${installed.length}`}
         </span>
       </div>
 
       {installed.length === 0 ? (
-        <div className="flex items-start gap-2 text-[11px] text-muted-foreground/70">
+        <div className="flex items-start gap-2 text-[11px] text-muted-foreground">
           <ShieldAlertIcon className="mt-0.5 size-3.5 shrink-0" />
           <p className="leading-snug">No operational plugins installed for this camera.</p>
         </div>
@@ -230,14 +230,12 @@ function CctvIntelligencePluginsCard({ device }: { device: DeviceDetail }) {
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <p className="text-[11px] font-medium text-foreground/80">{plugin.name}</p>
-                    <p className="font-mono text-[8px] text-muted-foreground/50 uppercase">
-                      {plugin.category} · vision
-                    </p>
+                    <p className="font-mono text-[8px] text-muted-foreground uppercase">{plugin.category} · vision</p>
                   </div>
                   <span
                     className={
                       config.enabled
-                        ? "rounded bg-green-500/10 px-1.5 py-0.5 text-[10px] font-medium text-green-600 uppercase"
+                        ? "rounded bg-green-500/10 px-1.5 py-0.5 text-[10px] font-medium text-green-700 uppercase dark:text-green-400"
                         : "rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground uppercase"
                     }
                   >
@@ -247,14 +245,14 @@ function CctvIntelligencePluginsCard({ device }: { device: DeviceDetail }) {
                 {isDetection && detConfig && (
                   <>
                     {detConfig.classes && detConfig.classes.length > 0 && (
-                      <p className="text-[10px] text-muted-foreground/60">Classes: {detConfig.classes.join(", ")}</p>
+                      <p className="text-[10px] text-muted-foreground">Classes: {detConfig.classes.join(", ")}</p>
                     )}
-                    <p className="text-[10px] text-muted-foreground/60">
+                    <p className="text-[10px] text-muted-foreground">
                       Min confidence: {Math.round(detConfig.minConfidence * 100)}%
                     </p>
                     <div className="flex flex-col gap-0.5">
                       {(detConfig.alerts ?? []).map((alert, i) => (
-                        <p className="text-[10px] text-muted-foreground/60" key={i}>
+                        <p className="text-[10px] text-muted-foreground" key={i}>
                           {alert.kind === "count-threshold" &&
                             `Alert: count ${alert.operator} ${alert.threshold} (${alert.thresholdMode}) [${alert.severity}]`}
                           {alert.kind === "object-enters" &&
@@ -271,7 +269,7 @@ function CctvIntelligencePluginsCard({ device }: { device: DeviceDetail }) {
                     {(segConfig.alerts ?? []).length > 0 && (
                       <div className="flex flex-col gap-0.5">
                         {segConfig.alerts.map((alert, i) => (
-                          <p className="text-[10px] leading-snug text-muted-foreground/60" key={i}>
+                          <p className="text-[10px] leading-snug text-muted-foreground" key={i}>
                             {alert.kind === "scene-match" && (
                               <>
                                 {alert.description.length > 50

@@ -106,10 +106,10 @@ function CctvFeedCard({ device }: { device: FeedCctvDevice }) {
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-none border border-border bg-card">
       <div className="feed-drag-handle flex cursor-grab items-center gap-2 border-b border-border px-3 py-2 active:cursor-grabbing">
-        <VideoIcon className="size-3 text-muted-foreground/60" />
+        <VideoIcon className="size-3 text-muted-foreground" />
         <span className="truncate text-[11px] font-medium text-foreground">{device.name}</span>
         {device.zoneName && (
-          <span className="flex items-center gap-0.5 text-[10px] text-muted-foreground/50">
+          <span className="flex items-center gap-0.5 text-[10px] text-muted-foreground">
             <MapPinIcon className="size-2.5" />
             {device.zoneName}
           </span>
@@ -138,10 +138,10 @@ function SensorFeedCard({ device }: { device: FeedSensorDevice }) {
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-none border border-border bg-card">
       <div className="feed-drag-handle flex cursor-grab items-center gap-2 border-b border-border px-3 py-2 active:cursor-grabbing">
-        <ActivityIcon className="size-3 text-muted-foreground/60" />
+        <ActivityIcon className="size-3 text-muted-foreground" />
         <span className="truncate text-[11px] font-medium text-foreground">{device.name}</span>
         {device.zoneName && (
-          <span className="flex items-center gap-0.5 text-[10px] text-muted-foreground/50">
+          <span className="flex items-center gap-0.5 text-[10px] text-muted-foreground">
             <MapPinIcon className="size-2.5" />
             {device.zoneName}
           </span>
@@ -156,29 +156,29 @@ function SensorFeedCard({ device }: { device: FeedSensorDevice }) {
             >
               {device.value.toFixed(1)}
             </span>
-            <span className="text-sm text-muted-foreground/60">{device.unit}</span>
+            <span className="text-sm text-muted-foreground">{device.unit}</span>
           </div>
           {device.secondaryValue != null && (
-            <p className="text-[10px] text-muted-foreground/50">
+            <p className="text-[10px] text-muted-foreground">
               {device.secondaryValue.toFixed(1)} {device.secondaryUnit ?? ""}
             </p>
           )}
           <div className="mt-auto flex items-center gap-3 text-[10px]">
             {device.batteryPct != null && (
-              <span className="flex items-center gap-1 text-muted-foreground/60">
+              <span className="flex items-center gap-1 text-muted-foreground">
                 <BatteryIcon className="size-2.5" />
                 {device.batteryPct.toFixed(0)}%
               </span>
             )}
             {device.signalRssiDbm != null && (
-              <span className="flex items-center gap-1 text-muted-foreground/60">
+              <span className="flex items-center gap-1 text-muted-foreground">
                 <WifiIcon className="size-2.5" />
                 {device.signalRssiDbm} dBm
               </span>
             )}
           </div>
           {device.timestamp && (
-            <p className="mt-1 text-[9px] text-muted-foreground/40">{formatTimestamp(device.timestamp)}</p>
+            <p className="mt-1 text-[9px] text-muted-foreground">{formatTimestamp(device.timestamp)}</p>
           )}
         </div>
       </div>
@@ -208,7 +208,7 @@ export function FacilityFeedTab({ facilityId }: FeedTabProps) {
       setSavedLayouts(result.feedLayout);
       layoutsRef.current = result.feedLayout;
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load feed");
+      setError(err instanceof Error ? err.message : "Unable to load the feed.");
     } finally {
       setLoading(false);
     }
@@ -280,13 +280,11 @@ export function FacilityFeedTab({ facilityId }: FeedTabProps) {
     [saveLayoutsDebounced],
   );
 
-  const { width, containerRef, mounted } = useContainerWidth();
-
   // ── Loading ────────────────────────────────────────────────────────────
   if (loading) {
     return (
       <div className="flex h-full items-center justify-center">
-        <Loader2Icon className="size-5 animate-spin text-muted-foreground/50" />
+        <Loader2Icon className="size-5 animate-spin text-muted-foreground" />
       </div>
     );
   }
@@ -296,10 +294,10 @@ export function FacilityFeedTab({ facilityId }: FeedTabProps) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3">
         <VideoIcon className="size-8 text-muted-foreground/30" />
-        <p className="text-xs text-muted-foreground/50">{error}</p>
+        <p className="text-xs text-muted-foreground">{error}</p>
         <Button onClick={fetchFeed} size="sm" variant="outline">
           <RefreshCwIcon className="mr-1.5 size-3" />
-          Retry
+          Try Again
         </Button>
       </div>
     );
@@ -311,13 +309,36 @@ export function FacilityFeedTab({ facilityId }: FeedTabProps) {
       <div className="flex h-full items-center justify-center">
         <div className="flex flex-col items-center gap-2">
           <VideoIcon className="size-8 text-muted-foreground/30" />
-          <p className="text-xs text-muted-foreground/50">No CCTV or sensor devices configured in this facility</p>
+          <p className="text-xs text-muted-foreground">
+            No CCTV or sensor devices in this facility yet. Add some in the editor.
+          </p>
         </div>
       </div>
     );
   }
 
-  // ── Device map for quick lookup ────────────────────────────────────────
+  return (
+    <FeedGrid
+      cctvDevices={cctvDevices}
+      items={feedItems}
+      layouts={layouts}
+      onLayoutChange={handleLayoutChange}
+      sensorDevices={sensorDevices}
+    />
+  );
+}
+
+interface FeedGridProps {
+  items: FeedItem[];
+  cctvDevices: FeedCctvDevice[];
+  sensorDevices: FeedSensorDevice[];
+  layouts: FeedLayouts;
+  onLayoutChange: (currentLayout: unknown, allLayouts: Record<string, unknown>) => void;
+}
+
+/** Its own component, because `useContainerWidth` measures only a container that exists when it mounts. */
+function FeedGrid({ items, cctvDevices, sensorDevices, layouts, onLayoutChange }: FeedGridProps) {
+  const { width, containerRef, mounted } = useContainerWidth({ measureBeforeMount: true });
   const cctvMap = new Map(cctvDevices.map((d) => [d.id, d]));
   const sensorMap = new Map(sensorDevices.map((d) => [d.id, d]));
 
@@ -331,13 +352,13 @@ export function FacilityFeedTab({ facilityId }: FeedTabProps) {
             cols={{ lg: 12, md: 10, sm: 6 }}
             breakpoints={{ lg: 1200, md: 996, sm: 768 }}
             layouts={layouts}
-            onLayoutChange={handleLayoutChange}
+            onLayoutChange={onLayoutChange}
             rowHeight={30}
             margin={[12, 12]}
             compactor={verticalCompactor}
             dragConfig={{ enabled: true, bounded: false, handle: ".feed-drag-handle", threshold: 3 }}
           >
-            {feedItems.map((item) => {
+            {items.map((item) => {
               const cctv = cctvMap.get(item.id);
               const sensor = sensorMap.get(item.id);
 

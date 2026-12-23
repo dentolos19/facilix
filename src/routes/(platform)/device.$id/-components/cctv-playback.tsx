@@ -1,6 +1,7 @@
 import { FilmIcon, Loader2Icon, VideoIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { Button } from "#/components/ui/button";
 import type { DeviceDetail } from "#/lib/functions/facility";
 import {
   getDeviceDetections,
@@ -16,6 +17,7 @@ export function CctvPlaybackTab({ device }: { device: DeviceDetail }) {
   const [detections, setDetections] = useState<VideoFrameRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -34,7 +36,7 @@ export function CctvPlaybackTab({ device }: { device: DeviceDetail }) {
         }
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : "Failed to load recordings");
+          setError(err instanceof Error ? err.message : "Unable to load the recordings.");
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -45,12 +47,12 @@ export function CctvPlaybackTab({ device }: { device: DeviceDetail }) {
     return () => {
       cancelled = true;
     };
-  }, [device.facilityId, device.id]);
+  }, [device.facilityId, device.id, attempt]);
 
   if (loading) {
     return (
       <div className="flex h-full items-center justify-center">
-        <Loader2Icon className="size-5 animate-spin text-muted-foreground/50" />
+        <Loader2Icon className="size-5 animate-spin text-muted-foreground" />
       </div>
     );
   }
@@ -59,7 +61,10 @@ export function CctvPlaybackTab({ device }: { device: DeviceDetail }) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3">
         <VideoIcon className="size-8 text-muted-foreground/30" />
-        <p className="text-xs text-muted-foreground/50">{error}</p>
+        <p className="text-xs text-muted-foreground">{error}</p>
+        <Button onClick={() => setAttempt((value) => value + 1)} size="sm" variant="outline">
+          Try Again
+        </Button>
       </div>
     );
   }
@@ -68,7 +73,7 @@ export function CctvPlaybackTab({ device }: { device: DeviceDetail }) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3">
         <FilmIcon className="size-8 text-muted-foreground/30" />
-        <p className="text-xs text-muted-foreground/50">No recordings available for this device.</p>
+        <p className="text-xs text-muted-foreground">No recordings available for this device.</p>
       </div>
     );
   }

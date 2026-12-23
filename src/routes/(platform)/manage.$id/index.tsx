@@ -151,7 +151,7 @@ function KpiCard({
     <Card>
       <CardHeader>
         <CardDescription className="flex items-center gap-1.5">
-          {Icon && <Icon className="size-3.5 text-muted-foreground/60" />}
+          {Icon && <Icon className="size-3.5 text-muted-foreground" />}
           {title}
         </CardDescription>
       </CardHeader>
@@ -164,7 +164,7 @@ function KpiCard({
           <span
             className={cn(
               "flex shrink-0 items-center gap-0.5 text-[10px] font-medium tabular-nums",
-              trendDirection === "up" ? "text-emerald-600 dark:text-emerald-400" : "text-destructive",
+              trendDirection === "up" ? "text-emerald-700 dark:text-emerald-400" : "text-destructive",
             )}
           >
             {trendDirection === "up" ? <TrendingUpIcon className="size-3" /> : <TrendingDownIcon className="size-3" />}
@@ -565,7 +565,7 @@ function ErrorState({ message, onRetry }: { message: string; onRetry: () => void
     <div className="flex flex-1 items-center justify-center p-6">
       <div className="flex max-w-sm flex-col items-center gap-4 text-center">
         <AlertCircleIcon className="size-12 text-muted-foreground/30" />
-        <h2 className="font-heading text-lg font-medium">Failed to Load Analytics</h2>
+        <h2 className="font-heading text-lg font-medium">Analytics Unavailable</h2>
         <p className="text-sm text-muted-foreground">{message}</p>
         <Button onClick={onRetry} size="sm" variant="outline">
           <RefreshCwIcon data-icon="inline-start" />
@@ -645,7 +645,7 @@ function Page() {
         setData(result);
         setLastUpdated(new Date());
       } catch (err) {
-        const message = err instanceof Error ? err.message : "An unexpected error occurred";
+        const message = err instanceof Error ? err.message : "Unable to load the analytics.";
         setError(message);
       } finally {
         setIsLoading(false);
@@ -927,7 +927,7 @@ function Page() {
                   <BarChart3Icon className="size-4 text-muted-foreground" />
                   Event Trend
                 </CardTitle>
-                <CardDescription>Events over time by severity</CardDescription>
+                <CardDescription>Events over time by severity.</CardDescription>
               </CardHeader>
               <CardContent>
                 <div className="h-64">
@@ -949,7 +949,7 @@ function Page() {
                   <MonitorIcon className="size-4 text-muted-foreground" />
                   Devices
                 </CardTitle>
-                <CardDescription>By type</CardDescription>
+                <CardDescription>By type.</CardDescription>
               </CardHeader>
               <CardContent>
                 <div className="h-48">
@@ -990,7 +990,7 @@ function Page() {
                   <AlertTriangleIcon className="size-4 text-muted-foreground" />
                   Events by Severity
                 </CardTitle>
-                <CardDescription>Count in selected period</CardDescription>
+                <CardDescription>Count in the selected period.</CardDescription>
               </CardHeader>
               <CardContent>
                 <div className="h-48">
@@ -1011,7 +1011,7 @@ function Page() {
                   <ActivityIcon className="size-4 text-muted-foreground" />
                   Sensor Metrics
                 </CardTitle>
-                <CardDescription>Latest readings per sensor device</CardDescription>
+                <CardDescription>Latest readings per sensor device.</CardDescription>
               </CardHeader>
               <CardContent>
                 <div className="overflow-x-auto">
@@ -1085,23 +1085,23 @@ function ManageHeaderShell({
     <div className="flex shrink-0 flex-col">
       {/* Header */}
       <div className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-3">
-        <Link params={{ id: facilityId }} to="/facility/$id">
-          <Button aria-label="Back to facility" size="icon-sm" variant="ghost">
+        <Button asChild size="icon-sm" variant="ghost">
+          <Link aria-label="Back to Facility" params={{ id: facilityId }} to="/facility/$id">
             <ArrowLeftIcon className="size-4" />
-          </Button>
-        </Link>
+          </Link>
+        </Button>
         <div className="min-w-0">
           <h1 className="truncate font-heading text-sm font-medium text-foreground">{facilityName ?? "Manage"}</h1>
-          <p className="truncate text-[11px] text-muted-foreground/60">
+          <p className="truncate text-[11px] text-muted-foreground">
             {activeTab === "dashboard"
-              ? "Operational overview and device health"
+              ? "Operational overview and device health."
               : activeTab === "feed"
-                ? "Live facility feeds"
+                ? "Live facility feeds."
                 : activeTab === "logs"
-                  ? "Event logs across all devices"
-                  : "Ask questions across facility data and media"}
+                  ? "Event logs across all devices."
+                  : "Ask questions across facility data and media."}
             {activeTab === "dashboard" && lastUpdated && (
-              <span className="ml-2">· Updated {formatTimestamp(lastUpdated.toISOString())}</span>
+              <span className="ml-2">Updated {formatTimestamp(lastUpdated.toISOString())}</span>
             )}
           </p>
         </div>

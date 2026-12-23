@@ -11,6 +11,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { type DetectionBox, EvidenceImage } from "#/components/evidence-image";
+import { Button } from "#/components/ui/button";
 import { ScrollArea, ScrollBar } from "#/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
 import type { DeviceDetail } from "#/lib/functions/facility";
@@ -64,6 +65,7 @@ export function CctvDetectionsTab({ device }: { device: DeviceDetail }) {
   const [recordings, setRecordings] = useState<RecordingRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [selectedPluginId, setSelectedPluginId] = useState("all");
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -97,7 +99,7 @@ export function CctvDetectionsTab({ device }: { device: DeviceDetail }) {
         }
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : "Failed to load detections");
+          setError(err instanceof Error ? err.message : "Unable to load the detections.");
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -108,7 +110,7 @@ export function CctvDetectionsTab({ device }: { device: DeviceDetail }) {
     return () => {
       cancelled = true;
     };
-  }, [device.facilityId, device.id]);
+  }, [device.facilityId, device.id, attempt]);
 
   // Build a map from segment ID → recording for timestamp lookup
   const segmentMap = useMemo(() => {
@@ -264,7 +266,7 @@ export function CctvDetectionsTab({ device }: { device: DeviceDetail }) {
   if (loading) {
     return (
       <div className="flex h-full items-center justify-center">
-        <Loader2Icon className="size-5 animate-spin text-muted-foreground/50" />
+        <Loader2Icon className="size-5 animate-spin text-muted-foreground" />
       </div>
     );
   }
@@ -273,7 +275,10 @@ export function CctvDetectionsTab({ device }: { device: DeviceDetail }) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3">
         <BrainCircuitIcon className="size-8 text-muted-foreground/30" />
-        <p className="text-xs text-muted-foreground/50">{error}</p>
+        <p className="text-xs text-muted-foreground">{error}</p>
+        <Button onClick={() => setAttempt((value) => value + 1)} size="sm" variant="outline">
+          Try Again
+        </Button>
       </div>
     );
   }
@@ -282,7 +287,7 @@ export function CctvDetectionsTab({ device }: { device: DeviceDetail }) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3">
         <BrainCircuitIcon className="size-8 text-muted-foreground/30" />
-        <p className="text-xs text-muted-foreground/50">No detections available for this device.</p>
+        <p className="text-xs text-muted-foreground">No detections available for this device.</p>
       </div>
     );
   }
@@ -292,14 +297,14 @@ export function CctvDetectionsTab({ device }: { device: DeviceDetail }) {
   // Compute labels for the selected detection
   const selectedLabels = selected ? [...new Set(selected.detections.map((p) => p.label).filter(Boolean))] : [];
   const selectedPluginName =
-    selectedPluginId === "all" ? "All plugins" : (getPlugin(selectedPluginId)?.name ?? selectedPluginId);
+    selectedPluginId === "all" ? "All Plugins" : (getPlugin(selectedPluginId)?.name ?? selectedPluginId);
 
   return (
     <div className="flex h-full min-h-0 w-full max-w-[calc(100vw-2rem)] min-w-0 flex-col gap-3 overflow-hidden">
       <div className="flex shrink-0 items-center justify-between gap-3 border border-border bg-muted/20 px-3 py-2">
         <div className="min-w-0">
           <p className="text-[11px] font-medium text-foreground/80">{selectedPluginName}</p>
-          <p className="text-[9px] text-muted-foreground/50">
+          <p className="text-[9px] text-muted-foreground">
             {sortedDetections.length} detection frame{sortedDetections.length === 1 ? "" : "s"}
           </p>
         </div>
@@ -320,7 +325,7 @@ export function CctvDetectionsTab({ device }: { device: DeviceDetail }) {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All plugins</SelectItem>
+              <SelectItem value="all">All Plugins</SelectItem>
               {pluginOptions.map((option) => (
                 <SelectItem key={option.pluginId} value={option.pluginId}>
                   {option.name}
@@ -372,7 +377,7 @@ export function CctvDetectionsTab({ device }: { device: DeviceDetail }) {
             <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
               Frame {selected?.frameIndex}
             </span>
-            <span className="text-muted-foreground/40">·</span>
+            <span className="text-muted-foreground">·</span>
             <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
               {selected?.atSec.toFixed(1)}s into segment
             </span>
@@ -425,10 +430,10 @@ export function CctvDetectionsTab({ device }: { device: DeviceDetail }) {
                       src={`/assets/${encodeURIComponent(pred.assetId)}`}
                     />
                   </div>
-                  <p className="font-mono text-[8px] text-muted-foreground/60 tabular-nums">
+                  <p className="font-mono text-[8px] text-muted-foreground tabular-nums">
                     {wallClock ? formatWallClock(wallClock) : `${pred.atSec.toFixed(1)}s`}
                   </p>
-                  <p className="font-mono text-[7px] text-muted-foreground/40">
+                  <p className="font-mono text-[7px] text-muted-foreground">
                     {count} {count === 1 ? "det" : "dets"}
                   </p>
                 </button>
