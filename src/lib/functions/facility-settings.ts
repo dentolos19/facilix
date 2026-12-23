@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 
 import { createDatabase, schema } from "#/lib/database";
 import { requireFacilityAccess } from "#/lib/functions/access";
+import { handleErrors } from "#/lib/functions/middleware";
 import { type FacilitySettings, normalizeFacilitySettings } from "#/lib/monitoring/logs";
 
 // ─── Types ─────────────────────────────────────────────────────────────────
@@ -20,6 +21,7 @@ export interface FacilitySettingsRow {
  * settings so callers never have to handle null.
  */
 export const getFacilitySettings = createServerFn({ method: "GET" })
+  .middleware([handleErrors])
   .validator((data: { facilityId: string }) => {
     if (!data.facilityId) throw new Error("Facility ID is required");
     return data;
@@ -44,6 +46,7 @@ export const getFacilitySettings = createServerFn({ method: "GET" })
  * can be saved independently of the canvas auto-save flow.
  */
 export const saveFacilitySettings = createServerFn({ method: "POST" })
+  .middleware([handleErrors])
   .validator((data: { facilityId: string; settings: FacilitySettings }) => {
     if (!data.facilityId) throw new Error("Facility ID is required");
     if (!data.settings || typeof data.settings !== "object") throw new Error("Settings object is required");

@@ -1,11 +1,12 @@
 import { createServerFn } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
-import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, notInArray, sql } from "drizzle-orm";
 
-import { createDatabase, schema } from "#/lib/database";
+import { createDatabase, idList, schema } from "#/lib/database";
 import { getAccessContext, requireAccessContext, requireFacilityAccess } from "#/lib/functions/access";
+import { handleErrors } from "#/lib/functions/middleware";
+import { HttpError } from "#/lib/http.server";
 import { parseImportedFacilityLayout } from "#/lib/layouts";
-import { createLogger } from "#/lib/logs";
 import { isSampleAsset } from "#/lib/simulation/cctv";
 import {
   type CanvasLayoutData,
@@ -17,13 +18,32 @@ import {
   toZonePayloads,
 } from "#/routes/(platform)/facility.$id/-helpers/types";
 
-const log = createLogger("facility");
-
 // ─── Helpers ──────────────────────────────────────────────────────────────
 
-function idList(ids: Iterable<string>) {
-  // A JSON parameter keeps large layouts below D1's bound-parameter limit.
-  return sql`(select value from json_each(${JSON.stringify([...ids])}))`;
+// D1 binds at most 100 parameters per statement, and an upserted item row takes up to 10 plus two shared ones.
+const ROWS_PER_INSERT = 9;
+
+function inChunks<Row, Statement>(rows: Row[], statement: (chunk: Row[]) => Statement): Statement[] {
+  return Array.from({ length: Math.ceil(rows.length / ROWS_PER_INSERT) }, (_, index) =>
+    statement(rows.slice(index * ROWS_PER_INSERT, (index + 1) * ROWS_PER_INSERT)),
+  );
+}
+
+/** Writes a new facility with its owner, zones, and devices in one transaction, so a failure leaves nothing behind. */
+async function insertFacility(
+  userId: string,
+  facility: typeof schema.facility.$inferInsert & { id: string },
+  zones: Array<typeof schema.facilityZone.$inferInsert>,
+  devices: Array<typeof schema.facilityDevice.$inferInsert>,
+) {
+  const db = createDatabase(env.DATABASE);
+  const [[row]] = await db.batch([
+    db.insert(schema.facility).values(facility).returning(),
+    db.insert(schema.facilityMember).values({ facilityId: facility.id, userId }),
+    ...inChunks(zones, (chunk) => db.insert(schema.facilityZone).values(chunk)),
+    ...inChunks(devices, (chunk) => db.insert(schema.facilityDevice).values(chunk)),
+  ]);
+  return toFacilityRow(row);
 }
 
 function toFacilityRow(f: typeof schema.facility.$inferSelect, isMember = true): FacilityRow {
@@ -86,6 +106,7 @@ export interface SaveInput {
 // ─── CRUD server functions ────────────────────────────────────────────────
 
 export const getFacilities = createServerFn({ method: "GET" })
+  .middleware([handleErrors])
   .validator((data?: { includeAll?: boolean }) => data)
   .handler(async ({ data }) => {
     const db = createDatabase(env.DATABASE);
@@ -122,6 +143,7 @@ export const getFacilities = createServerFn({ method: "GET" })
   });
 
 export const createFacility = createServerFn({ method: "POST" })
+  .middleware([handleErrors])
   .validator((data: { name: string; initialItems?: PlacedItem[] }) => {
     if (typeof data.name !== "string" || !data.name.trim()) {
       throw new Error("Name is required");
@@ -132,49 +154,30 @@ export const createFacility = createServerFn({ method: "POST" })
     return { ...data, name: data.name.trim() };
   })
   .handler(async ({ data }) => {
-    const db = createDatabase(env.DATABASE);
-    const ctx = await requireAccessContext();
+    const { userId } = await requireAccessContext();
     const initialItems = parseImportedFacilityLayout({ items: data.initialItems ?? [] }, []);
-
-    const [facility] = await db
-      .insert(schema.facility)
-      .values({
-        name: data.name,
-        data: toCanvasData(initialItems),
-      })
-      .returning();
-
-    await db.insert(schema.facilityMember).values({
-      facilityId: facility.id,
-      userId: ctx.userId,
-    });
-
-    const zones = toZonePayloads(facility.id, initialItems);
-    if (zones.length > 0) {
-      await db.insert(schema.facilityZone).values(zones);
-    }
-
-    const devices = toDevicePayloads(facility.id, initialItems);
-    if (devices.length > 0) {
-      await db.insert(schema.facilityDevice).values(devices);
-    }
-
-    return toFacilityRow(facility);
+    const id = crypto.randomUUID();
+    return insertFacility(
+      userId,
+      { id, name: data.name, data: toCanvasData(initialItems) },
+      toZonePayloads(id, initialItems),
+      toDevicePayloads(id, initialItems),
+    );
   });
 
 export const duplicateFacility = createServerFn({ method: "POST" })
+  .middleware([handleErrors])
   .validator((data: { id: string }) => {
     if (!data.id) throw new Error("Facility ID is required");
     return data;
   })
   .handler(async ({ data }) => {
     const db = createDatabase(env.DATABASE);
-    const ctx = await requireAccessContext();
-    await requireFacilityAccess(data.id);
+    const { userId } = await requireFacilityAccess(data.id);
 
     const [source] = await db.select().from(schema.facility).where(eq(schema.facility.id, data.id)).limit(1);
 
-    if (!source) throw new Error("Facility not found");
+    if (!source) throw new HttpError(404, "Facility not found.");
 
     const [sourceZones, sourceDevices] = await Promise.all([
       db.select().from(schema.facilityZone).where(eq(schema.facilityZone.facilityId, data.id)),
@@ -195,54 +198,35 @@ export const duplicateFacility = createServerFn({ method: "POST" })
       })),
     };
 
-    const [newFacility] = await db
-      .insert(schema.facility)
-      .values({
-        name: `${source.name} (Copy)`,
-        data: remappedData,
-        settings: source.settings,
-      })
-      .returning();
-
-    const newZones = sourceZones.map((z) => ({
-      id: idMap.get(z.id) ?? crypto.randomUUID(),
-      facilityId: newFacility.id,
-      name: z.name,
-      data: z.data,
-      notes: z.notes,
-    }));
-
-    if (newZones.length > 0) {
-      await db.insert(schema.facilityZone).values(newZones);
-    }
-
-    const newDevices = sourceDevices.map((d) => ({
-      id: idMap.get(d.id) ?? crypto.randomUUID(),
-      facilityId: newFacility.id,
-      zoneId: d.zoneId ? (idMap.get(d.zoneId) ?? null) : null,
-      name: d.name,
-      type: d.type,
-      status: d.status,
-      data: d.data,
-      notes: d.notes,
-    }));
-
-    if (newDevices.length > 0) {
-      await db.insert(schema.facilityDevice).values(newDevices);
-    }
-
-    await db.insert(schema.facilityMember).values({
-      facilityId: newFacility.id,
-      userId: ctx.userId,
-    });
-
-    return toFacilityRow(newFacility);
+    const id = crypto.randomUUID();
+    return insertFacility(
+      userId,
+      { id, name: `${source.name} (Copy)`, data: remappedData, settings: source.settings },
+      sourceZones.map((zone) => ({
+        id: idMap.get(zone.id),
+        facilityId: id,
+        name: zone.name,
+        data: zone.data,
+        notes: zone.notes,
+      })),
+      sourceDevices.map((device) => ({
+        id: idMap.get(device.id),
+        facilityId: id,
+        zoneId: device.zoneId ? (idMap.get(device.zoneId) ?? null) : null,
+        name: device.name,
+        type: device.type,
+        status: device.status,
+        data: device.data,
+        notes: device.notes,
+      })),
+    );
   });
 
 /**
  * Load the full editor state for a facility.
  */
 export const loadFacility = createServerFn({ method: "GET" })
+  .middleware([handleErrors])
   .validator((data: { id: string }) => {
     if (!data.id) throw new Error("Facility ID is required");
     return data;
@@ -253,7 +237,7 @@ export const loadFacility = createServerFn({ method: "GET" })
 
     const [fac] = await db.select().from(schema.facility).where(eq(schema.facility.id, data.id)).limit(1);
 
-    if (!fac) throw new Error("Facility not found");
+    if (!fac) throw new HttpError(404, "Facility not found.");
 
     const [zones, devices] = await Promise.all([
       db.select().from(schema.facilityZone).where(eq(schema.facilityZone.facilityId, data.id)),
@@ -295,6 +279,7 @@ export const loadFacility = createServerFn({ method: "GET" })
  *   IDs so device_event FK references stay valid.
  */
 export const saveFacility = createServerFn({ method: "POST" })
+  .middleware([handleErrors])
   .validator((data: SaveInput) => {
     if (!data.facilityId) throw new Error("Facility ID is required");
     if (!data.name || typeof data.name !== "string") throw new Error("Name is required");
@@ -310,10 +295,10 @@ export const saveFacility = createServerFn({ method: "POST" })
     const incomingZoneIds = new Set(data.zones.map((zone) => zone.id));
     const incomingDeviceIds = new Set(data.devices.map((device) => device.id));
     if (incomingZoneIds.size !== data.zones.length || incomingDeviceIds.size !== data.devices.length) {
-      throw new Error("Facility layout contains duplicate item IDs");
+      throw new HttpError(400, "Facility layout contains duplicate item IDs.");
     }
     if (data.devices.some((device) => device.zoneId && !incomingZoneIds.has(device.zoneId))) {
-      throw new Error("A device references a zone outside this layout");
+      throw new HttpError(400, "A device references a zone outside this layout.");
     }
 
     const [foreignZones, foreignDevices] = await Promise.all([
@@ -343,7 +328,7 @@ export const saveFacility = createServerFn({ method: "POST" })
         : [],
     ]);
     if (foreignZones.length || foreignDevices.length) {
-      throw new Error("A layout item belongs to another facility");
+      throw new HttpError(400, "A layout item belongs to another facility.");
     }
 
     // 1. Update the facility row (name + canvas layout metadata)
@@ -361,97 +346,73 @@ export const saveFacility = createServerFn({ method: "POST" })
       ...(analyticsFeedGrid != null ? { analyticsFeedGrid } : {}),
     };
 
-    await db
-      .update(schema.facility)
-      .set({ name: data.name, data: mergedData })
-      .where(eq(schema.facility.id, data.facilityId));
-
-    // ── Zones ────────────────────────────────────────────────────────────
-    // Fetch existing zone IDs for this facility
-    const existingZones = await db
-      .select({ id: schema.facilityZone.id })
-      .from(schema.facilityZone)
-      .where(eq(schema.facilityZone.facilityId, data.facilityId));
-
-    const orphanZoneIds = existingZones.filter((e) => !incomingZoneIds.has(e.id)).map((e) => e.id);
-
-    if (orphanZoneIds.length > 0) {
-      await db
+    // 2. Write everything in one transaction, so a failed save never leaves half a layout.
+    const zones = data.zones.map(({ id, name, data: props, notes }) => ({
+      id,
+      facilityId: data.facilityId,
+      name,
+      data: props,
+      notes,
+    }));
+    const devices = data.devices.map(({ id, zoneId, name, type, status, data: props, notes }) => ({
+      id,
+      facilityId: data.facilityId,
+      zoneId,
+      name,
+      type,
+      status,
+      data: props,
+      notes,
+    }));
+    await db.batch([
+      db
+        .update(schema.facility)
+        .set({ name: data.name, data: mergedData })
+        .where(eq(schema.facility.id, data.facilityId)),
+      db
         .delete(schema.facilityZone)
         .where(
           and(
             eq(schema.facilityZone.facilityId, data.facilityId),
-            inArray(schema.facilityZone.id, idList(orphanZoneIds)),
+            notInArray(schema.facilityZone.id, idList(incomingZoneIds)),
           ),
-        );
-    }
-
-    for (const zone of data.zones) {
-      await db
-        .insert(schema.facilityZone)
-        .values({
-          id: zone.id,
-          facilityId: data.facilityId,
-          name: zone.name,
-          data: zone.data,
-          notes: zone.notes,
-        })
-        .onConflictDoUpdate({
-          target: schema.facilityZone.id,
-          setWhere: eq(schema.facilityZone.facilityId, data.facilityId),
-          set: {
-            name: zone.name,
-            data: zone.data,
-            notes: zone.notes,
-          },
-        });
-    }
-
-    // ── Devices ──────────────────────────────────────────────────────────
-    const existingDevices = await db
-      .select({ id: schema.facilityDevice.id })
-      .from(schema.facilityDevice)
-      .where(eq(schema.facilityDevice.facilityId, data.facilityId));
-
-    const orphanDeviceIds = existingDevices.filter((e) => !incomingDeviceIds.has(e.id)).map((e) => e.id);
-
-    if (orphanDeviceIds.length > 0) {
-      await db
+        ),
+      ...inChunks(zones, (chunk) =>
+        db
+          .insert(schema.facilityZone)
+          .values(chunk)
+          .onConflictDoUpdate({
+            target: schema.facilityZone.id,
+            setWhere: eq(schema.facilityZone.facilityId, data.facilityId),
+            set: { name: sql`excluded.name`, data: sql`excluded.data`, notes: sql`excluded.notes` },
+          }),
+      ),
+      db
         .delete(schema.facilityDevice)
         .where(
           and(
             eq(schema.facilityDevice.facilityId, data.facilityId),
-            inArray(schema.facilityDevice.id, idList(orphanDeviceIds)),
+            notInArray(schema.facilityDevice.id, idList(incomingDeviceIds)),
           ),
-        );
-    }
-
-    for (const dev of data.devices) {
-      await db
-        .insert(schema.facilityDevice)
-        .values({
-          id: dev.id,
-          facilityId: data.facilityId,
-          zoneId: dev.zoneId,
-          name: dev.name,
-          type: dev.type,
-          status: dev.status,
-          data: dev.data,
-          notes: dev.notes,
-        })
-        .onConflictDoUpdate({
-          target: schema.facilityDevice.id,
-          setWhere: eq(schema.facilityDevice.facilityId, data.facilityId),
-          set: {
-            zoneId: dev.zoneId,
-            name: dev.name,
-            type: dev.type,
-            status: dev.status,
-            data: dev.data,
-            notes: dev.notes,
-          },
-        });
-    }
+        ),
+      ...inChunks(devices, (chunk) =>
+        db
+          .insert(schema.facilityDevice)
+          .values(chunk)
+          .onConflictDoUpdate({
+            target: schema.facilityDevice.id,
+            setWhere: eq(schema.facilityDevice.facilityId, data.facilityId),
+            set: {
+              zoneId: sql`excluded.zone_id`,
+              name: sql`excluded.name`,
+              type: sql`excluded.type`,
+              status: sql`excluded.status`,
+              data: sql`excluded.data`,
+              notes: sql`excluded.notes`,
+            },
+          }),
+      ),
+    ]);
 
     // Return the updated snapshot
     return loadFacility({ data: { id: data.facilityId } });
@@ -473,6 +434,7 @@ export interface DeviceDetail {
  * Fetch a single device by its ID, including the owning facility name.
  */
 export const getDevice = createServerFn({ method: "GET" })
+  .middleware([handleErrors])
   .validator((data: { id: string }) => {
     if (!data.id) throw new Error("Device ID is required");
     return data;
@@ -486,7 +448,7 @@ export const getDevice = createServerFn({ method: "GET" })
       .where(eq(schema.facilityDevice.id, data.id))
       .limit(1);
 
-    if (!device) throw new Error("Device not found");
+    if (!device) throw new HttpError(404, "Device not found.");
 
     await requireFacilityAccess(device.facilityId);
 
@@ -514,10 +476,10 @@ export const getDevice = createServerFn({ method: "GET" })
  *   - D1 rows owned by this facility (members, zones, devices, events,
  *     attachments, segments, sensor readings, idempotency keys, detection outputs)
  *   - R2 objects for assets that are no longer referenced by any other row
- *   - Observer Durable Object storage for this facility
- *   - Monitoring container for this facility
+ *   - Observer Durable Object storage for this facility, which stops its monitoring
  */
 export const deleteFacility = createServerFn({ method: "POST" })
+  .middleware([handleErrors])
   .validator((data: { id: string }) => {
     if (!data.id) throw new Error("Facility ID is required");
     return data;
@@ -526,7 +488,10 @@ export const deleteFacility = createServerFn({ method: "POST" })
     const db = createDatabase(env.DATABASE);
     await requireFacilityAccess(data.id);
 
-    // 1. Collect facility-owned asset IDs before deleting any rows
+    // 1. Stop monitoring first, so its alarm cannot keep running for a facility that no longer exists
+    await env.OBSERVER.getByName(data.id).deleteAllStorage();
+
+    // 2. Collect facility-owned asset IDs before deleting any rows
     const [segments, frames, events] = await Promise.all([
       db
         .select({ assetId: schema.videoSegment.assetId })
@@ -548,7 +513,7 @@ export const deleteFacility = createServerFn({ method: "POST" })
     for (const f of frames) facilityAssetIds.add(f.assetId);
     for (const a of events) facilityAssetIds.add(a.assetId);
 
-    // 2. Delete facility-owned rows in dependency order (batch = transactional)
+    // 3. Delete facility-owned rows in dependency order (batch = transactional)
     await env.DATABASE.batch([
       env.DATABASE.prepare("DELETE FROM video_frames WHERE facility_id = ?").bind(data.id),
       env.DATABASE.prepare(
@@ -564,56 +529,29 @@ export const deleteFacility = createServerFn({ method: "POST" })
       env.DATABASE.prepare("DELETE FROM facilities WHERE id = ?").bind(data.id),
     ]);
 
-    // 3. Delete orphan R2 objects and asset rows (only when no longer referenced)
-    //    Queries are chunked to stay under D1's ~100 parameter limit.
-    if (facilityAssetIds.size > 0) {
-      const ids = [...facilityAssetIds];
-      const referenced = new Set<string>();
-      const CHUNK = 80;
-
-      for (let i = 0; i < ids.length; i += CHUNK) {
-        const chunk = ids.slice(i, i + CHUNK);
-        const [segRows, frameRows, attRows] = await Promise.all([
-          db
-            .select({ assetId: schema.videoSegment.assetId })
-            .from(schema.videoSegment)
-            .where(inArray(schema.videoSegment.assetId, chunk)),
-          db
-            .select({ assetId: schema.videoFrame.assetId })
-            .from(schema.videoFrame)
-            .where(inArray(schema.videoFrame.assetId, chunk)),
-          db
-            .select({ assetId: schema.eventAttachment.assetId })
-            .from(schema.eventAttachment)
-            .where(inArray(schema.eventAttachment.assetId, chunk)),
-        ]);
-        for (const r of segRows) referenced.add(r.assetId);
-        for (const r of frameRows) referenced.add(r.assetId);
-        for (const r of attRows) referenced.add(r.assetId);
-      }
-
-      // Shared sample chunks and frames belong to every facility, never to one.
-      const orphanAssetIds = ids.filter((id) => !referenced.has(id) && !isSampleAsset(id));
-
-      if (orphanAssetIds.length > 0) {
-        // Delete R2 objects in batches of up to 1000
-        for (let i = 0; i < orphanAssetIds.length; i += 1000) {
-          await env.BUCKET.delete(orphanAssetIds.slice(i, i + 1000));
-        }
-
-        // Delete asset rows (chunked to stay under parameter limit)
-        for (let i = 0; i < orphanAssetIds.length; i += CHUNK) {
-          await db.delete(schema.asset).where(inArray(schema.asset.id, orphanAssetIds.slice(i, i + CHUNK)));
-        }
-      }
-    }
-
-    // 4. Stop monitoring and clear Observer DO storage for this facility
-    try {
-      const observer = env.OBSERVER.getByName(data.id);
-      await observer.deleteAllStorage();
-    } catch (err) {
-      log.warn("Observer deleteAllStorage failed (non-fatal)", { error: String(err), facilityId: data.id });
+    // 4. Delete the assets that nothing references anymore. Shared samples belong to every facility, never to one.
+    const candidates = [...facilityAssetIds].filter((id) => !isSampleAsset(id));
+    if (candidates.length > 0) {
+      const ids = idList(candidates);
+      const references = await Promise.all([
+        db
+          .select({ assetId: schema.videoSegment.assetId })
+          .from(schema.videoSegment)
+          .where(inArray(schema.videoSegment.assetId, ids)),
+        db
+          .select({ assetId: schema.videoFrame.assetId })
+          .from(schema.videoFrame)
+          .where(inArray(schema.videoFrame.assetId, ids)),
+        db
+          .select({ assetId: schema.eventAttachment.assetId })
+          .from(schema.eventAttachment)
+          .where(inArray(schema.eventAttachment.assetId, ids)),
+      ]);
+      const referenced = new Set(references.flat().map((row) => row.assetId));
+      const orphans = candidates.filter((id) => !referenced.has(id));
+      // R2 deletes at most 1,000 objects per call.
+      for (let i = 0; i < orphans.length; i += 1000) await env.BUCKET.delete(orphans.slice(i, i + 1000));
+      if (orphans.length > 0) await db.delete(schema.asset).where(inArray(schema.asset.id, idList(orphans)));
     }
 
     return { success: true };

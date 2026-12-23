@@ -4,6 +4,7 @@ import { and, desc, eq } from "drizzle-orm";
 
 import { createDatabase, schema } from "#/lib/database";
 import { requireFacilityAccess } from "#/lib/functions/access";
+import { handleErrors } from "#/lib/functions/middleware";
 import { getPlugin } from "#/lib/monitoring/plugins";
 
 /** A detection from the vision model. */
@@ -155,6 +156,7 @@ function toRecording(row: typeof schema.videoSegment.$inferSelect): RecordingRow
  * Results are newest-first, limited to `limit` (default 50, max 200).
  */
 export const getDeviceRecordings = createServerFn({ method: "GET" })
+  .middleware([handleErrors])
   .validator((data: { facilityId: string; deviceId: string; limit?: number }) => {
     if (!data.facilityId) throw new Error("Facility ID is required");
     if (!data.deviceId) throw new Error("Device ID is required");
@@ -168,7 +170,7 @@ export const getDeviceRecordings = createServerFn({ method: "GET" })
     const rows = await db
       .select()
       .from(schema.videoSegment)
-      .where(eq(schema.videoSegment.deviceId, data.deviceId))
+      .where(and(eq(schema.videoSegment.facilityId, data.facilityId), eq(schema.videoSegment.deviceId, data.deviceId)))
       .orderBy(desc(schema.videoSegment.createdAt))
       .limit(limit);
 
@@ -196,6 +198,7 @@ export interface VideoFrameRow {
  * Limited to `limit` rows (default 100, max 500).
  */
 export const getDeviceDetections = createServerFn({ method: "GET" })
+  .middleware([handleErrors])
   .validator((data: { facilityId: string; deviceId: string; limit?: number }) => {
     if (!data.facilityId) throw new Error("Facility ID is required");
     if (!data.deviceId) throw new Error("Device ID is required");

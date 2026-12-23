@@ -1,0 +1,335 @@
+import { beforeEach, expect, mock, spyOn, test } from "bun:test";
+
+import { addFacility, addRecording, ORIGIN, signUp } from "./helpers/auth";
+import { createTestBucket, createTestD1 } from "./helpers/d1";
+
+const database = createTestD1();
+const { sqlite } = database;
+const disconnected: string[] = [];
+const cleared: string[] = [];
+let cookie = "";
+
+mock.module("cloudflare:workers", () => ({
+  env: {
+    DATABASE: database.d1,
+    BUCKET: createTestBucket(),
+    OBSERVER: {
+      getByName: (id: string) => ({
+        disconnectUser: async (userId: string) => disconnected.push(userId),
+        deleteAllStorage: async () => cleared.push(id),
+        getMonitoringStatus: async () => "stopped",
+      }),
+    },
+  },
+}));
+
+// Runs a server function as the server does: its middleware around its validator and handler.
+type Next = () => Promise<unknown>;
+type Middleware = (args: { next: Next; serverFnMeta: { name: string } }) => Promise<unknown>;
+mock.module("@tanstack/react-start/server", () => ({ getRequest: () => new Request(ORIGIN, { headers: { cookie } }) }));
+mock.module("@tanstack/react-start", () => ({
+  createMiddleware: () => ({ server: (run: Middleware) => run }),
+  createServerFn: () => ({
+    middleware: ([wrap]: [Middleware]) => ({
+      validator: (validate: (data: unknown) => unknown) => ({
+        handler:
+          (handle: (args: { data: unknown }) => Promise<unknown>) =>
+          ({ data }: { data?: unknown } = {}) =>
+            wrap({ next: async () => handle({ data: validate(data) }), serverFnMeta: { name: "test" } }),
+      }),
+    }),
+  }),
+}));
+
+for (const model of ["OBJECT", "VEHICLE"]) process.env[`VITE_VISION_${model}_MODEL`] ??= "test";
+
+const { createFacility, deleteFacility, duplicateFacility, getDevice, getFacilities, loadFacility, saveFacility } =
+  await import("#/lib/functions/facility");
+const { getAllFacilityEvents, getDeviceEvents, getFacilityEvents } = await import("#/lib/functions/events");
+const { getDeviceDetections, getDeviceRecordings } = await import("#/lib/functions/recordings");
+const { addFacilityMember, getFacilityMembers, removeFacilityMember } =
+  await import("#/lib/functions/facility-members");
+const { getFacilitySettings, saveFacilitySettings } = await import("#/lib/functions/facility-settings");
+const { getFacilityFeed, saveFacilityFeedLayout } = await import("#/lib/functions/facility-feed");
+const { getFacilityAnalytics } = await import("#/lib/functions/analytics");
+const { getAccessibleFacilityProcesses, getFacilityProcesses } = await import("#/lib/functions/facility-processes");
+const { getLatestSensorReading } = await import("#/lib/functions/sensors");
+const { clearContainerLogs, getMonitoringStatus, getMonitoringStatuses, startMonitoring, stopMonitoring } =
+  await import("#/lib/functions/server");
+
+const user = await signUp(database.d1, "user");
+const stranger = await signUp(database.d1, "stranger");
+
+const zone = { id: "our-zone", name: "Our zone", data: {}, notes: "" };
+const device = {
+  id: "our-device",
+  zoneId: zone.id,
+  name: "Our device",
+  type: "Sensor" as const,
+  status: "online",
+  data: {},
+  notes: "",
+};
+const input = () => ({
+  facilityId: "ours",
+  name: "Edited",
+  canvasData: { version: 1 as const, items: [] },
+  zones: [zone],
+  devices: [device],
+});
+
+beforeEach(() => {
+  cookie = user.cookie;
+  sqlite.exec("DELETE FROM facilities; DELETE FROM assets;");
+  const insertFacility = sqlite.prepare("INSERT INTO facilities VALUES (?, ?, ?, '{}', 0, 0)");
+  insertFacility.run(
+    "ours",
+    "Our facility",
+    JSON.stringify({ version: 1, items: [], analyticsFeedGrid: { version: 1, layouts: { lg: [] } } }),
+  );
+  insertFacility.run("theirs", "Their facility", JSON.stringify({ version: 1, items: [] }));
+  const insertMember = sqlite.prepare("INSERT INTO facility_members VALUES (?, ?, 0)");
+  insertMember.run("ours", user.id);
+  insertMember.run("theirs", stranger.id);
+  sqlite.exec(`
+    INSERT INTO facility_zones VALUES ('our-zone', 'ours', 'Our zone', '{}', '', 0, 0), ('their-zone', 'theirs', 'Their zone', '{}', '', 0, 0);
+    INSERT INTO facility_devices VALUES ('our-device', 'ours', 'our-zone', 'Our device', 'Sensor', 'online', '{}', '', 0, 0), ('their-device', 'theirs', 'their-zone', 'Their device', 'Sensor', 'online', '{}', '', 0, 0);
+  `);
+});
+
+test("rejects foreign device IDs before modifying either facility", async () => {
+  const request = input();
+  request.devices = [{ ...device, id: "their-device" }];
+  await expect(saveFacility({ data: request })).rejects.toThrow("another facility");
+  expect(sqlite.query("SELECT name FROM facilities WHERE id = 'ours'").get()).toEqual({ name: "Our facility" });
+  expect(sqlite.query("SELECT name FROM facility_devices WHERE id = 'their-device'").get()).toEqual({
+    name: "Their device",
+  });
+  expect(sqlite.query("SELECT name FROM facility_devices WHERE id = 'our-device'").get()).toEqual({
+    name: "Our device",
+  });
+});
+
+test("new facilities receive their own item IDs and cannot link to a foreign zone", async () => {
+  const created = await createFacility({
+    data: {
+      name: "New facility",
+      initialItems: [
+        {
+          id: "their-device",
+          type: "Sensor",
+          x: 0,
+          y: 0,
+          width: 10,
+          height: 10,
+          zoneId: "their-zone",
+          name: "Sensor",
+          status: "online",
+          notes: "",
+          props: {},
+        },
+      ],
+    },
+  });
+  const row = sqlite
+    .query<{ id: string; zone_id: string | null }, [string]>(
+      "SELECT id, zone_id FROM facility_devices WHERE facility_id = ?",
+    )
+    .get(created.id);
+  expect(row?.id).not.toBe("their-device");
+  expect(row?.zone_id).toBeNull();
+  expect(sqlite.query("SELECT name FROM facility_devices WHERE id = 'their-device'").get()).toEqual({
+    name: "Their device",
+  });
+});
+
+test("rejects foreign zones and invalid links before any save", async () => {
+  const request = input();
+  request.zones = [{ ...zone, id: "their-zone" }];
+  request.devices = [{ ...device, zoneId: "their-zone" }];
+  await expect(saveFacility({ data: request })).rejects.toThrow("another facility");
+  request.zones = [];
+  await expect(saveFacility({ data: request })).rejects.toThrow("outside this layout");
+  expect(sqlite.query("SELECT name FROM facility_zones WHERE id = 'their-zone'").get()).toEqual({ name: "Their zone" });
+  expect(sqlite.query("SELECT name FROM facilities WHERE id = 'ours'").get()).toEqual({ name: "Our facility" });
+});
+
+test("checks large layouts without exceeding D1's parameter limit", async () => {
+  const request = input();
+  request.zones = Array.from({ length: 120 }, (_, index) => ({ ...zone, id: `zone-${index}` }));
+  request.zones.push({ ...zone, id: "their-zone" });
+  request.devices = [];
+  await expect(saveFacility({ data: request })).rejects.toThrow("another facility");
+  expect(sqlite.query("SELECT name FROM facilities WHERE id = 'ours'").get()).toEqual({ name: "Our facility" });
+});
+
+test("saves owned rows and retains feed settings", async () => {
+  const request = input();
+  request.devices = [{ ...device, name: "Updated" }];
+  await saveFacility({ data: request });
+  expect(sqlite.query("SELECT name FROM facility_devices WHERE id = 'our-device'").get()).toEqual({ name: "Updated" });
+  const row = sqlite.query<{ data: string }, []>("SELECT data FROM facilities WHERE id = 'ours'").get();
+  expect(row && JSON.parse(row.data).analyticsFeedGrid.layouts).toEqual({ lg: [] });
+});
+
+const item = (id: string) => ({
+  id,
+  type: "Sensor" as const,
+  x: 0,
+  y: 0,
+  width: 10,
+  height: 10,
+  zoneId: null,
+  name: id,
+  status: "online",
+  notes: "",
+  props: {},
+});
+const devicesOf = (id: string) =>
+  (sqlite.query("SELECT COUNT(*) AS n FROM facility_devices WHERE facility_id = ?").get(id) as { n: number }).n;
+
+test("large facilities can be created, copied, and saved", async () => {
+  const initialItems = Array.from({ length: 60 }, (_, index) => item(`item-${index}`));
+  const created = await createFacility({ data: { name: "Large", initialItems } });
+  expect(devicesOf(created.id)).toBe(60);
+  const copy = await duplicateFacility({ data: { id: created.id } });
+  expect(devicesOf(copy.id)).toBe(60);
+
+  const request = input();
+  request.zones = Array.from({ length: 30 }, (_, index) => ({ ...zone, id: `zone-${index}` }));
+  request.devices = Array.from({ length: 60 }, (_, index) => ({
+    ...device,
+    id: `device-${index}`,
+    zoneId: `zone-${index % 30}`,
+  }));
+  const saved = await saveFacility({ data: request });
+  expect(saved.zones).toHaveLength(30);
+  expect(saved.devices).toHaveLength(60);
+  expect(saved.devices.find(({ id }) => id === "device-31")?.zoneId).toBe("zone-1");
+});
+
+test("a save that fails halfway changes nothing", async () => {
+  const log = spyOn(console, "error").mockImplementation(() => {});
+  const request = input();
+  request.zones = [];
+  request.devices = [
+    { ...device, zoneId: null as unknown as string, name: "Renamed" },
+    { ...device, id: "broken", zoneId: null as unknown as string, name: null as unknown as string },
+  ];
+  await expect(saveFacility({ data: request })).rejects.toThrow("Unable to complete the request.");
+  expect(sqlite.query("SELECT name FROM facilities WHERE id = 'ours'").get()).toEqual({ name: "Our facility" });
+  expect(sqlite.query("SELECT name FROM facility_devices WHERE id = 'our-device'").get()).toEqual({
+    name: "Our device",
+  });
+  expect(sqlite.query("SELECT id FROM facility_zones WHERE id = 'our-zone'").get()).toEqual({ id: "our-zone" });
+  log.mockRestore();
+});
+
+test("internal errors stay on the server", async () => {
+  const log = spyOn(console, "error").mockImplementation(() => {});
+  sqlite.exec("ALTER TABLE facility_zones RENAME TO moved");
+  const error = await loadFacility({ data: { id: "ours" } }).then(
+    () => undefined,
+    (reason: Error) => reason,
+  );
+  sqlite.exec("ALTER TABLE moved RENAME TO facility_zones");
+  expect(error?.message).toBe("Unable to complete the request. Please try again.");
+  expect(error?.cause).toBeUndefined();
+  expect(log.mock.calls.flat().join()).toContain("server_function_failed");
+  log.mockRestore();
+});
+
+test("every facility function refuses users who are not members", async () => {
+  const facilityId = "theirs";
+  const deviceId = "their-device";
+  const results = await Promise.allSettled([
+    loadFacility({ data: { id: facilityId } }),
+    saveFacility({ data: { ...input(), facilityId } }),
+    duplicateFacility({ data: { id: facilityId } }),
+    deleteFacility({ data: { id: facilityId } }),
+    getDevice({ data: { id: deviceId } }),
+    getFacilityEvents({ data: { facilityId } }),
+    getAllFacilityEvents({ data: { facilityId } }),
+    getDeviceEvents({ data: { facilityId, deviceId } }),
+    getDeviceRecordings({ data: { facilityId, deviceId } }),
+    getDeviceDetections({ data: { facilityId, deviceId } }),
+    getLatestSensorReading({ data: { facilityId, deviceId } }),
+    getFacilityMembers({ data: { facilityId } }),
+    addFacilityMember({ data: { facilityId, email: "user@example.test" } }),
+    removeFacilityMember({ data: { facilityId, userId: stranger.id } }),
+    getFacilitySettings({ data: { facilityId } }),
+    saveFacilitySettings({ data: { facilityId, settings: { globalEvents: { enabledLogTypes: [] } } } }),
+    getFacilityFeed({ data: { facilityId } }),
+    saveFacilityFeedLayout({ data: { facilityId, layouts: {} } }),
+    getFacilityAnalytics({ data: { facilityId } }),
+    getFacilityProcesses({ data: { facilityId } }),
+    getMonitoringStatus({ data: { facilityId } }),
+    startMonitoring({ data: { facilityId } }),
+    stopMonitoring({ data: { facilityId } }),
+    clearContainerLogs({ data: { facilityId } }),
+  ]);
+  for (const result of results) {
+    expect(result.status === "rejected" && result.reason.message).toBe("You do not have access to this facility.");
+  }
+
+  expect((await getFacilities({ data: { includeAll: true } })).map(({ id }) => id)).toEqual(["ours"]);
+  expect(await getMonitoringStatuses({ data: { facilityIds: ["ours", "theirs"] } })).toEqual([
+    { id: "ours", status: "stopped" },
+  ]);
+  expect(await getAccessibleFacilityProcesses({ data: { facilityId } })).toEqual([]);
+
+  cookie = "";
+  await expect(loadFacility({ data: { id: "ours" } })).rejects.toThrow("Sign in to continue.");
+});
+
+test("recordings of another facility's camera do not show through your own", async () => {
+  addFacility(database, "watched", stranger.id);
+  addRecording(database, "watched", "private-video");
+  const deviceId = "watched-camera";
+  expect(await getDeviceRecordings({ data: { facilityId: "ours", deviceId } })).toEqual([]);
+  cookie = stranger.cookie;
+  expect(await getDeviceRecordings({ data: { facilityId: "watched", deviceId } })).toHaveLength(1);
+});
+
+test("events keep loading past a hundred", async () => {
+  const insert = sqlite.prepare(
+    "INSERT INTO facility_events (id, facility_id, severity, type, message, data, created_at, updated_at) VALUES (?, 'ours', 'error', 't', 'm', '{}', ?, 0)",
+  );
+  for (let index = 0; index < 150; index++) insert.run(`event-${index}`, index);
+  expect(await getFacilityEvents({ data: { facilityId: "ours" } })).toHaveLength(150);
+  expect(await getAllFacilityEvents({ data: { facilityId: "ours" } })).toHaveLength(150);
+});
+
+test("the feed shows each sensor's latest reading and keeps the layout when it saves its grid", async () => {
+  const insert = sqlite.prepare(
+    "INSERT INTO sensor_readings (id, facility_id, device_id, sensor_type, value, unit, timestamp, created_at) VALUES (?, 'ours', 'our-device', 't', ?, 'C', ?, 0)",
+  );
+  insert.run("r1", 1, 100);
+  insert.run("r3", 3, 300);
+  insert.run("r2", 2, 200);
+  const grid = { lg: [{ i: "our-device", x: 0, y: 0, w: 1, h: 1 }] };
+  await saveFacilityFeedLayout({ data: { facilityId: "ours", layouts: grid } });
+  const feed = await getFacilityFeed({ data: { facilityId: "ours" } });
+  expect(feed.sensorDevices[0].value).toBe(3);
+  expect(feed.sensorDevices[0].timestamp).toBe(new Date(300).toISOString());
+  expect(feed.feedLayout).toEqual(grid);
+  expect((await loadFacility({ data: { id: "ours" } })).canvasData).toMatchObject({ version: 1, items: [] });
+});
+
+test("members are added once, and removing one closes their live feed", async () => {
+  const add = (email: string) => addFacilityMember({ data: { facilityId: "ours", email } });
+  await expect(add("nobody@example.test")).rejects.toThrow("No account uses that email address.");
+  await add(" Stranger@Example.test ");
+  await expect(add("stranger@example.test")).rejects.toThrow("already a member");
+  await removeFacilityMember({ data: { facilityId: "ours", userId: stranger.id } });
+  expect(disconnected).toEqual([stranger.id]);
+  expect(await getFacilityMembers({ data: { facilityId: "ours" } })).toHaveLength(1);
+});
+
+test("deleting a facility stops its monitoring and removes its rows", async () => {
+  addRecording(database, "ours", "our-video", "our-device");
+  await deleteFacility({ data: { id: "ours" } });
+  expect(cleared).toEqual(["ours"]);
+  expect(sqlite.query("SELECT id FROM facilities").all()).toEqual([{ id: "theirs" }]);
+  expect(sqlite.query("SELECT id FROM assets").all()).toEqual([]);
+});

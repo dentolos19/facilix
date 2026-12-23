@@ -1,9 +1,11 @@
 import { createServerFn } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
-import { and, desc, eq, gte } from "drizzle-orm";
+import { and, count, desc, eq, gte, sql } from "drizzle-orm";
 
 import { createDatabase, schema } from "#/lib/database";
 import { requireFacilityAccess } from "#/lib/functions/access";
+import { handleErrors } from "#/lib/functions/middleware";
+import { HttpError } from "#/lib/http.server";
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
@@ -294,6 +296,7 @@ function calculateHealthScore(
 // ─── Server function ──────────────────────────────────────────────────────
 
 export const getFacilityAnalytics = createServerFn({ method: "GET" })
+  .middleware([handleErrors])
   .validator((data: { facilityId: string; range?: AnalyticsTimeRange }) => {
     if (!data.facilityId) throw new Error("Facility ID is required");
     return { facilityId: data.facilityId, range: data.range ?? "24h" };
@@ -308,7 +311,7 @@ export const getFacilityAnalytics = createServerFn({ method: "GET" })
     const [facility] = await db.select().from(schema.facility).where(eq(schema.facility.id, facilityId)).limit(1);
 
     if (!facility) {
-      throw new Error(`Facility not found: ${facilityId}`);
+      throw new HttpError(404, "Facility not found.");
     }
 
     // ── 2. Zones ────────────────────────────────────────────────────────
@@ -396,32 +399,22 @@ export const getFacilityAnalytics = createServerFn({ method: "GET" })
 
     // ── 6. Video segments in range ────────────────────────────────────
     const recordingRows = await db
-      .select()
+      .select({
+        deviceId: schema.videoSegment.deviceId,
+        count: count(),
+        durationSec: sql<number>`coalesce(sum(${schema.videoSegment.durationSec}), 0)`,
+      })
       .from(schema.videoSegment)
-      .where(and(eq(schema.videoSegment.facilityId, facilityId), gte(schema.videoSegment.createdAt, since)));
+      .where(and(eq(schema.videoSegment.facilityId, facilityId), gte(schema.videoSegment.createdAt, since)))
+      .groupBy(schema.videoSegment.deviceId);
 
-    const recordingCount = recordingRows.length;
-    const totalRecordingDurationSec = recordingRows.reduce((acc, r) => acc + (r.durationSec ?? 0), 0);
+    const recordingCount = recordingRows.reduce((total, row) => total + row.count, 0);
+    const totalRecordingDurationSec = recordingRows.reduce((total, row) => total + row.durationSec, 0);
 
-    const recordingByDeviceMap = new Map<string, { count: number; durationSec: number }>();
-    for (const rec of recordingRows) {
-      const entry = recordingByDeviceMap.get(rec.deviceId) ?? {
-        count: 0,
-        durationSec: 0,
-      };
-      entry.count++;
-      entry.durationSec += rec.durationSec ?? 0;
-      recordingByDeviceMap.set(rec.deviceId, entry);
-    }
-
-    const recordingsByDevice: RecordingByDevice[] = Array.from(recordingByDeviceMap.entries()).map(
-      ([deviceId, stats]) => ({
-        deviceId,
-        deviceName: deviceNameMap.get(deviceId) ?? "Unknown",
-        count: stats.count,
-        durationSec: stats.durationSec,
-      }),
-    );
+    const recordingsByDevice: RecordingByDevice[] = recordingRows.map((row) => ({
+      ...row,
+      deviceName: deviceNameMap.get(row.deviceId) ?? "Unknown",
+    }));
 
     // ── 7. Recent alerts (last 20, regardless of range) ─────────────────
     const recentEventRows = await db

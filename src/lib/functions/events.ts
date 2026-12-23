@@ -2,8 +2,9 @@ import { createServerFn } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
 import { and, asc, desc, eq, inArray, lt } from "drizzle-orm";
 
-import { createDatabase, schema } from "#/lib/database";
+import { createDatabase, idList, schema } from "#/lib/database";
 import { requireFacilityAccess } from "#/lib/functions/access";
+import { handleErrors } from "#/lib/functions/middleware";
 import { normalizeFacilitySettings, shouldShowInGlobalEvents } from "#/lib/monitoring/logs";
 import type { EventAttachmentKind, EventAttachmentRole, EventAttachmentVariant } from "#/lib/monitoring/utils";
 import type { JsonObject, JsonValue } from "#/routes/(platform)/facility.$id/-helpers/types";
@@ -86,12 +87,7 @@ async function attachEventAttachments(
     })
     .from(schema.eventAttachment)
     .innerJoin(schema.asset, eq(schema.eventAttachment.assetId, schema.asset.id))
-    .where(
-      inArray(
-        schema.eventAttachment.eventId,
-        events.map((event) => event.id),
-      ),
-    )
+    .where(inArray(schema.eventAttachment.eventId, idList(events.map((event) => event.id))))
     .orderBy(asc(schema.eventAttachment.sortOrder), asc(schema.eventAttachment.createdAt));
 
   const byEvent = new Map<string, FacilityEventAttachmentRow[]>();
@@ -276,6 +272,7 @@ function higherSeverity(
  * Pass `before` (ISO timestamp or Date) for cursor-based pagination.
  */
 export const getFacilityEvents = createServerFn({ method: "GET" })
+  .middleware([handleErrors])
   .validator((data: { facilityId: string; limit?: number; before?: string; includeGroupingContext?: boolean }) => {
     if (!data.facilityId) throw new Error("Facility ID is required");
     return data;
@@ -335,6 +332,7 @@ export const getFacilityEvents = createServerFn({ method: "GET" })
  * Pass `before` (ISO timestamp or Date) for cursor-based pagination.
  */
 export const getDeviceEvents = createServerFn({ method: "GET" })
+  .middleware([handleErrors])
   .validator((data: { facilityId: string; deviceId: string; limit?: number; before?: string }) => {
     if (!data.facilityId) throw new Error("Facility ID is required");
     if (!data.deviceId) throw new Error("Device ID is required");
@@ -384,6 +382,7 @@ export const getDeviceEvents = createServerFn({ method: "GET" })
  * Results are newest-first, limited to `limit` (default 500, max 1000).
  */
 export const getAllFacilityEvents = createServerFn({ method: "GET" })
+  .middleware([handleErrors])
   .validator((data: { facilityId: string; limit?: number; before?: string }) => {
     if (!data.facilityId) throw new Error("Facility ID is required");
     return data;

@@ -2,8 +2,9 @@ import { createServerFn } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
 import { and, desc, eq, inArray, lt } from "drizzle-orm";
 
-import { createDatabase, schema } from "#/lib/database";
+import { createDatabase, idList, schema } from "#/lib/database";
 import { requireAccessContext, requireFacilityAccess } from "#/lib/functions/access";
+import { handleErrors } from "#/lib/functions/middleware";
 import type { JsonObject } from "#/routes/(platform)/facility.$id/-helpers/types";
 
 export const PROCESS_STATUSES = [
@@ -61,6 +62,8 @@ async function reconcileProcessStatuses(rows: FacilityProcessRow[]): Promise<Fac
 
   return Promise.all(
     rows.map(async (row) => {
+      // A finished process never changes, so only the others cost a request to Cloudflare.
+      if (row.status === "complete" || row.status === "errored" || row.status === "terminated") return row;
       try {
         const instance = await env.PROCESSOR.get(row.id);
         const live = await instance.status();
@@ -98,7 +101,7 @@ async function queryProcesses(query: ProcessQuery, facilityIds?: string[]): Prom
   if (query.facilityId) conditions.push(eq(schema.facilityProcess.facilityId, query.facilityId));
   if (query.status) conditions.push(eq(schema.facilityProcess.status, query.status));
   if (query.before) conditions.push(lt(schema.facilityProcess.createdAt, new Date(query.before)));
-  if (facilityIds) conditions.push(inArray(schema.facilityProcess.facilityId, facilityIds));
+  if (facilityIds) conditions.push(inArray(schema.facilityProcess.facilityId, idList(facilityIds)));
 
   const rows = await db
     .select({
@@ -139,6 +142,7 @@ async function queryProcesses(query: ProcessQuery, facilityIds?: string[]): Prom
 }
 
 export const getFacilityProcesses = createServerFn({ method: "GET" })
+  .middleware([handleErrors])
   .validator((data: Omit<ProcessQuery, "facilityId"> & { facilityId: string }) => {
     if (!data.facilityId) throw new Error("Facility ID is required");
     if (data.status && !PROCESS_STATUSES.includes(data.status)) throw new Error("Invalid process status");
@@ -150,6 +154,7 @@ export const getFacilityProcesses = createServerFn({ method: "GET" })
   });
 
 export const getAccessibleFacilityProcesses = createServerFn({ method: "GET" })
+  .middleware([handleErrors])
   .validator((data?: Omit<ProcessQuery, "facilityId"> & { facilityId?: string }) => {
     if (data?.status && !PROCESS_STATUSES.includes(data.status)) throw new Error("Invalid process status");
     return data ?? {};

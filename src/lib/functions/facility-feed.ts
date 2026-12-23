@@ -1,9 +1,10 @@
 import { createServerFn } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
-import { desc, eq } from "drizzle-orm";
+import { eq, getTableColumns, max, sql } from "drizzle-orm";
 
 import { createDatabase, schema } from "#/lib/database";
 import { requireFacilityAccess } from "#/lib/functions/access";
+import { handleErrors } from "#/lib/functions/middleware";
 import type { FeedLayouts } from "#/routes/(platform)/facility.$id/-helpers/types";
 
 export type { FeedGridLayoutItem, FeedLayouts } from "#/routes/(platform)/facility.$id/-helpers/types";
@@ -53,6 +54,7 @@ export interface FacilityFeedData {
  * Returns a single batched response instead of per-device requests.
  */
 export const getFacilityFeed = createServerFn({ method: "GET" })
+  .middleware([handleErrors])
   .validator((data: { facilityId: string }) => {
     if (!data.facilityId) throw new Error("Facility ID is required");
     return data;
@@ -92,19 +94,13 @@ export const getFacilityFeed = createServerFn({ method: "GET" })
     // ── Sensor devices with latest readings ───────────────────────────────
     const sensorDeviceRows = devices.filter((d) => d.type === "Sensor");
 
-    const sensorReadings = await db
-      .select()
+    // SQLite takes the other columns of a `max()` query from the row that holds the maximum.
+    const latestReadings = await db
+      .select({ ...getTableColumns(schema.sensorReading), latest: max(schema.sensorReading.timestamp) })
       .from(schema.sensorReading)
       .where(eq(schema.sensorReading.facilityId, data.facilityId))
-      .orderBy(desc(schema.sensorReading.timestamp));
-
-    // Map latest reading per device
-    const latestByDevice = new Map<string, (typeof sensorReadings)[0]>();
-    for (const reading of sensorReadings) {
-      if (!latestByDevice.has(reading.deviceId)) {
-        latestByDevice.set(reading.deviceId, reading);
-      }
-    }
+      .groupBy(schema.sensorReading.deviceId);
+    const latestByDevice = new Map(latestReadings.map((reading) => [reading.deviceId, reading]));
 
     const sensorDevices: FeedSensorDevice[] = sensorDeviceRows.map((d) => {
       const props = (d.data ?? {}) as Record<string, unknown>;
@@ -143,6 +139,7 @@ export const getFacilityFeed = createServerFn({ method: "GET" })
  * Does not touch any other fields in facility.data.
  */
 export const saveFacilityFeedLayout = createServerFn({ method: "POST" })
+  .middleware([handleErrors])
   .validator((data: { facilityId: string; layouts: FeedLayouts }) => {
     if (!data.facilityId) throw new Error("Facility ID is required");
     return data;
@@ -151,13 +148,11 @@ export const saveFacilityFeedLayout = createServerFn({ method: "POST" })
     const db = createDatabase(env.DATABASE);
     await requireFacilityAccess(data.facilityId);
 
-    const [facility] = await db.select().from(schema.facility).where(eq(schema.facility.id, data.facilityId)).limit(1);
-
-    if (!facility) throw new Error("Facility not found");
-
+    // Sets the one key in place, so a layout saved at the same time is never overwritten with an older copy.
+    const grid = JSON.stringify({ version: 1, layouts: data.layouts });
     await db
       .update(schema.facility)
-      .set({ data: { ...facility.data, analyticsFeedGrid: { version: 1, layouts: data.layouts } } })
+      .set({ data: sql`json_set(${schema.facility.data}, '$.analyticsFeedGrid', json(${grid}))` })
       .where(eq(schema.facility.id, data.facilityId));
 
     return { success: true };

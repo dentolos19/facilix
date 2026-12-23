@@ -4,6 +4,7 @@ import { and, desc, eq } from "drizzle-orm";
 
 import { createDatabase, schema } from "#/lib/database";
 import { requireFacilityAccess } from "#/lib/functions/access";
+import { handleErrors } from "#/lib/functions/middleware";
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
@@ -50,6 +51,7 @@ function toRow(r: typeof schema.sensorReading.$inferSelect): SensorReadingRow {
  * Returns null if no reading exists.
  */
 export const getLatestSensorReading = createServerFn({ method: "GET" })
+  .middleware([handleErrors])
   .validator((data: { facilityId: string; deviceId: string }) => {
     if (!data.facilityId) throw new Error("Facility ID is required");
     if (!data.deviceId) throw new Error("Device ID is required");
@@ -69,30 +71,4 @@ export const getLatestSensorReading = createServerFn({ method: "GET" })
       .limit(1);
 
     return reading ? toRow(reading) : null;
-  });
-
-/**
- * Get sensor reading history for a given device.
- */
-export const getSensorReadingHistory = createServerFn({ method: "GET" })
-  .validator((data: { facilityId: string; deviceId: string; limit?: number }) => {
-    if (!data.facilityId) throw new Error("Facility ID is required");
-    if (!data.deviceId) throw new Error("Device ID is required");
-    return data;
-  })
-  .handler(async ({ data }) => {
-    const db = createDatabase(env.DATABASE);
-    await requireFacilityAccess(data.facilityId);
-    const limit = Math.min(Math.max(1, data.limit ?? 50), 500);
-
-    const readings = await db
-      .select()
-      .from(schema.sensorReading)
-      .where(
-        and(eq(schema.sensorReading.facilityId, data.facilityId), eq(schema.sensorReading.deviceId, data.deviceId)),
-      )
-      .orderBy(desc(schema.sensorReading.timestamp))
-      .limit(limit);
-
-    return readings.map(toRow);
   });
