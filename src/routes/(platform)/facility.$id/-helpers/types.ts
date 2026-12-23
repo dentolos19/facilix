@@ -1,3 +1,5 @@
+import type { Dispatch, SetStateAction } from "react";
+
 // ─── Domain types for the facility editor ─────────────────────────────────
 // (merged from src/lib/types.ts)
 
@@ -307,9 +309,12 @@ export interface CanvasEditorProps {
   readOnly?: boolean;
   placedItems: PlacedItem[];
   selectedItemId: string | null;
+  /** Every item selected with the marquee or Shift, which Delete and dragging act on. */
+  selectedItemIds: Set<string>;
   onAddItem: (type: PlacedItemType, x: number, y: number) => void;
   onUpdateItem: (id: string, patch: Partial<Pick<PlacedItem, "x" | "y" | "width" | "height">>) => void;
   onSelectItem: (id: string | null) => void;
+  onSelectItems: Dispatch<SetStateAction<Set<string>>>;
   onOpenDevice?: (id: string) => void;
   onHoverItem?: (id: string | null) => void;
   onHoverMove?: (x: number, y: number) => void;

@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
+import { ConfirmDialog } from "#/components/confirm-dialog";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "#/components/ui/accordion";
 import { Button } from "#/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "#/components/ui/dialog";
@@ -33,7 +34,7 @@ export interface FacilityLogsDialogProps {
   /** All events from D1 facility_events table. */
   events: FacilityEventRow[];
   /** Callback to clear all events. */
-  onClearLogs?: () => void;
+  onClearLogs: () => Promise<void>;
 }
 
 /**
@@ -41,18 +42,18 @@ export interface FacilityLogsDialogProps {
  * Shows every event regardless of type or source.
  */
 const PROCESS_STEPS = [
-  { id: "load-plugins", label: "Load plugins" },
-  { id: "load-metadata", label: "Load metadata" },
-  { id: "load-previous-segment", label: "Load previous segment" },
-  { id: "detect", label: "Run detection workflows" },
-  { id: "analyze-segment", label: "Analyze video segment" },
-  { id: "save-findings", label: "Save findings" },
+  { id: "load-plugins", label: "Load Plugins" },
+  { id: "load-metadata", label: "Load Metadata" },
+  { id: "load-previous-segment", label: "Load Previous Segment" },
+  { id: "detect", label: "Run Detection Workflows" },
+  { id: "analyze-segment", label: "Analyze Video Segment" },
+  { id: "save-findings", label: "Save Findings" },
 ] as const;
 
 const DIALOG_TABS = [
   { id: "logs", label: "Logs" },
   { id: "workflows", label: "Workflows" },
-];
+] as const;
 
 type StepState = "complete" | "active" | "error" | "pending";
 
@@ -80,7 +81,7 @@ function StepMarker({ state }: { state: StepState }) {
 function ProcessStatusBadge({ status }: { status: FacilityProcessStatus }) {
   const style =
     status === "complete"
-      ? "bg-emerald-500/10 text-emerald-600"
+      ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
       : status === "errored"
         ? "bg-destructive/10 text-destructive"
         : status === "running"
@@ -134,7 +135,7 @@ function ProcessList({ facilityId, open }: { facilityId: string; open: boolean }
         {!isLoading && processes.length === 0 ? (
           <div className="flex flex-col items-center gap-2 py-12 text-xs text-muted-foreground">
             <WorkflowIcon className="size-6 text-muted-foreground/30" />
-            <p>No workflows yet</p>
+            <p>No workflows yet.</p>
           </div>
         ) : null}
         <Accordion type="multiple">
@@ -147,12 +148,12 @@ function ProcessList({ facilityId, open }: { facilityId: string; open: boolean }
                     <span className="font-medium text-foreground/80">{process.name}</span>
                     <ProcessStatusBadge status={process.status} />
                   </div>
-                  <p className="mt-0.5 truncate font-mono text-[10px] text-muted-foreground/60">
+                  <p className="mt-0.5 truncate font-mono text-[10px] text-muted-foreground">
                     {process.step ?? "Queued"}
                     {process.attempt ? ` · Attempt ${process.attempt}` : ""}
                   </p>
                 </div>
-                <span className="mr-2 shrink-0 text-[10px] text-muted-foreground/40">
+                <span className="mr-2 shrink-0 text-[10px] text-muted-foreground">
                   {new Date(process.createdAt).toLocaleTimeString()}
                 </span>
               </AccordionTrigger>
@@ -168,7 +169,7 @@ function ProcessList({ facilityId, open }: { facilityId: string; open: boolean }
                         return (
                           <div className="flex items-center gap-2" key={step.id}>
                             <StepMarker state={state} />
-                            <span className={state === "pending" ? "text-muted-foreground/50" : "text-foreground/80"}>
+                            <span className={state === "pending" ? "text-muted-foreground" : "text-foreground/80"}>
                               {step.label}
                             </span>
                           </div>
@@ -221,35 +222,13 @@ function ProcessList({ facilityId, open }: { facilityId: string; open: boolean }
 }
 
 export function FacilityLogsDialog({ facilityId, open, onOpenChange, events, onClearLogs }: FacilityLogsDialogProps) {
-  const [dialogState, setDialogState] = useState({
-    activeTab: "logs",
-    confirmDeleteAll: false,
-    open: false,
-  });
+  const [activeTab, setActiveTab] = useState<(typeof DIALOG_TABS)[number]["id"]>("logs");
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [levelFilter, setLevelFilter] = useState<FacilityEventRow["severity"] | "all">("all");
-  const isCurrentDialog = dialogState.open === open;
-  const activeTab = isCurrentDialog ? dialogState.activeTab : "logs";
-  const confirmDeleteAll = isCurrentDialog ? dialogState.confirmDeleteAll : false;
-
-  const setActiveTab = (nextTab: string) => {
-    setDialogState((current) => ({
-      activeTab: nextTab,
-      confirmDeleteAll: isCurrentDialog ? current.confirmDeleteAll : false,
-      open,
-    }));
-  };
-
-  const setConfirmDeleteAll = (nextConfirm: boolean) => {
-    setDialogState((current) => ({
-      activeTab: isCurrentDialog ? current.activeTab : "logs",
-      confirmDeleteAll: nextConfirm,
-      open,
-    }));
-  };
 
   const handleOpenChange = (nextOpen: boolean) => {
-    setDialogState({ activeTab: "logs", confirmDeleteAll: false, open: nextOpen });
+    if (!nextOpen) setActiveTab("logs");
     onOpenChange(nextOpen);
   };
 
@@ -283,15 +262,6 @@ export function FacilityLogsDialog({ facilityId, open, onOpenChange, events, onC
     return counts;
   }, [events]);
 
-  function handleDeleteAll() {
-    if (!confirmDeleteAll) {
-      setConfirmDeleteAll(true);
-    } else {
-      onClearLogs?.();
-      setConfirmDeleteAll(false);
-    }
-  }
-
   return (
     <Dialog onOpenChange={handleOpenChange} open={open}>
       <DialogContent className="flex h-[min(42rem,85vh)] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
@@ -300,7 +270,7 @@ export function FacilityLogsDialog({ facilityId, open, onOpenChange, events, onC
             <TerminalIcon className="size-4" />
             Logs &amp; Workflows
           </DialogTitle>
-          <DialogDescription>Facility event history and CCTV processing status</DialogDescription>
+          <DialogDescription>Facility event history and CCTV processing status.</DialogDescription>
         </DialogHeader>
 
         <PlatformTabs activeTab={activeTab} onChange={setActiveTab} tabs={DIALOG_TABS} />
@@ -310,7 +280,7 @@ export function FacilityLogsDialog({ facilityId, open, onOpenChange, events, onC
             <div className="flex h-full min-h-0 flex-col">
               <div className="flex flex-wrap items-center gap-2 border-b border-border px-6 py-3">
                 <div className="relative min-w-44 flex-1">
-                  <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground/50" />
+                  <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
                   <Input
                     aria-label="Search events"
                     className="h-8 pl-8 text-xs"
@@ -335,17 +305,15 @@ export function FacilityLogsDialog({ facilityId, open, onOpenChange, events, onC
                   </SelectContent>
                 </Select>
 
-                {onClearLogs ? (
-                  <Button
-                    className="h-8 gap-1.5 text-muted-foreground/70 hover:text-destructive"
-                    onClick={handleDeleteAll}
-                    size="sm"
-                    variant="ghost"
-                  >
-                    <Trash2Icon className="size-3" />
-                    {confirmDeleteAll ? "Confirm?" : "Clear"}
-                  </Button>
-                ) : null}
+                <Button
+                  className="h-8 gap-1.5 text-muted-foreground hover:text-destructive"
+                  onClick={() => setConfirmOpen(true)}
+                  size="sm"
+                  variant="ghost"
+                >
+                  <Trash2Icon className="size-3" />
+                  Clear
+                </Button>
               </div>
 
               <ScrollArea className="min-h-0 flex-1">
@@ -353,8 +321,8 @@ export function FacilityLogsDialog({ facilityId, open, onOpenChange, events, onC
                   {filteredLogs.length === 0 ? (
                     <div className="flex flex-col items-center gap-2 py-12">
                       <TerminalIcon className="size-6 text-muted-foreground/20" />
-                      <p className="text-xs text-muted-foreground/40">
-                        {searchQuery ? "No matching events" : "No events yet"}
+                      <p className="text-xs text-muted-foreground">
+                        {searchQuery ? "No matching events." : "No events yet."}
                       </p>
                     </div>
                   ) : null}
@@ -365,14 +333,14 @@ export function FacilityLogsDialog({ facilityId, open, onOpenChange, events, onC
                         <div className="flex items-center gap-2">
                           <span className="font-medium text-foreground/80">{event.type}</span>
                           {event.deviceId ? (
-                            <span className="shrink-0 bg-muted px-1.5 py-0.5 font-mono text-[9px] text-muted-foreground/60">
+                            <span className="shrink-0 bg-muted px-1.5 py-0.5 font-mono text-[9px] text-muted-foreground">
                               {event.deviceId.slice(0, 8)}
                             </span>
                           ) : null}
                         </div>
-                        <p className="mt-0.5 leading-snug text-muted-foreground/60">{event.message}</p>
+                        <p className="mt-0.5 leading-snug text-muted-foreground">{event.message}</p>
                       </div>
-                      <span className="shrink-0 text-[10px] text-muted-foreground/40">
+                      <span className="shrink-0 text-[10px] text-muted-foreground">
                         {new Date(event.createdAt).toLocaleTimeString()}
                       </span>
                     </div>
@@ -388,6 +356,16 @@ export function FacilityLogsDialog({ facilityId, open, onOpenChange, events, onC
             </div>
           )}
         </div>
+
+        <ConfirmDialog
+          confirmLabel="Clear"
+          description="This deletes every event of this facility for all members, including alerts. It cannot be undone."
+          onConfirm={onClearLogs}
+          onOpenChange={setConfirmOpen}
+          open={confirmOpen}
+          pendingLabel="Clearing…"
+          title="Clear All Events?"
+        />
       </DialogContent>
     </Dialog>
   );

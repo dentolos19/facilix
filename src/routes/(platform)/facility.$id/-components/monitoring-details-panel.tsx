@@ -1,7 +1,7 @@
 import type { FacilityEventView } from "#/lib/functions/events";
 import type { MonitoringSelection } from "#/lib/monitoring/selection";
+import type { PlacedItem } from "#/routes/(platform)/facility.$id/-helpers/types";
 
-import type { PlacedItem } from "../-helpers/types";
 import { DeviceDetailsPanel } from "./device-details-panel";
 import { EventDetailsPanel } from "./event-details-panel";
 import { ZoneDetailsPanel } from "./zone-details-panel";
@@ -50,7 +50,7 @@ export function MonitoringDetailsPanel({
   }
 
   return (
-    <div className="flex h-full items-center justify-center px-6 text-center text-[11px] text-muted-foreground/50">
+    <div className="flex h-full items-center justify-center px-6 text-center text-[11px] text-muted-foreground">
       Select an event to inspect its evidence, or select a device or zone to view its operational details.
     </div>
   );

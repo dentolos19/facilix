@@ -1,5 +1,5 @@
-import type { PlacedItem } from "../-helpers/types";
-import { getZoneTypeConfig } from "../-helpers/zone-types";
+import type { PlacedItem } from "./types";
+import { getZoneTypeConfig } from "./zone-types";
 
 export interface HoverDetails {
   name: string;

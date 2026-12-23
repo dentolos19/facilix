@@ -51,7 +51,7 @@ export function GlobalEventsPanel({
 
         {events.length === 0 && (
           <div className="flex flex-1 items-center justify-center">
-            <span className="text-[11px] text-muted-foreground/50">No events yet</span>
+            <span className="text-[11px] text-muted-foreground">No events yet</span>
           </div>
         )}
 
@@ -93,13 +93,13 @@ export function GlobalEventsPanel({
                     </span>
                   )}
                   {event.attachments.length > 0 && (
-                    <span className="font-mono text-[9px] text-muted-foreground/50">
+                    <span className="font-mono text-[9px] text-muted-foreground">
                       {event.attachments.length} {event.attachments.length === 1 ? "attachment" : "attachments"}
                     </span>
                   )}
                 </div>
-                <span className="text-muted-foreground/70">{event.message}</span>
-                <span className="text-muted-foreground/40">
+                <span className="text-muted-foreground">{event.message}</span>
+                <span className="text-muted-foreground">
                   {event.occurrenceCount > 1 ? "Last observed " : ""}
                   {new Date(event.lastSeen).toLocaleString()}
                 </span>
@@ -115,9 +115,9 @@ export function GlobalEventsPanel({
 /** Small coloured badge for log severity. */
 export function EventSeverityBadge({ severity }: { severity: FacilityEventView["severity"] }) {
   const colors: Record<FacilityEventView["severity"], string> = {
-    info: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
-    warn: "bg-amber-500/15 text-amber-600 dark:text-amber-400",
-    error: "bg-red-500/15 text-red-600 dark:text-red-400",
+    info: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400",
+    warn: "bg-amber-500/15 text-amber-700 dark:text-amber-400",
+    error: "bg-red-500/15 text-red-700 dark:text-red-400",
   };
   return (
     <span className={`rounded-none px-1 py-0.5 text-[10px] font-medium uppercase ${colors[severity]}`}>{severity}</span>

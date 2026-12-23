@@ -8,17 +8,17 @@ import type { SensorReadingRow } from "#/lib/functions/sensors";
 import { getLatestSensorReading } from "#/lib/functions/sensors";
 import { getPlugin, normalizePlugins } from "#/lib/monitoring/plugins";
 import { getSimulationStream } from "#/lib/simulation/cctv";
+import type { PlacedItem } from "#/routes/(platform)/facility.$id/-helpers/types";
 
-import type { PlacedItem } from "../-helpers/types";
 import { CctvPlayer } from "./cctv-player";
 import { EventSeverityBadge } from "./global-events-panel";
 import { SensorReadingPanel } from "./sensor-reading-panel";
 
 const STATUS_STYLES: Record<string, { bg: string; dot: string }> = {
-  online: { bg: "bg-green-500/10 text-green-600", dot: "bg-green-500" },
-  degraded: { bg: "bg-amber-500/10 text-amber-600", dot: "bg-amber-500" },
-  error: { bg: "bg-red-500/10 text-red-600", dot: "bg-red-500" },
-  offline: { bg: "bg-red-500/10 text-red-600", dot: "bg-red-500" },
+  online: { bg: "bg-green-500/10 text-green-700 dark:text-green-400", dot: "bg-green-500" },
+  degraded: { bg: "bg-amber-500/10 text-amber-700 dark:text-amber-400", dot: "bg-amber-500" },
+  error: { bg: "bg-red-500/10 text-red-700 dark:text-red-400", dot: "bg-red-500" },
+  offline: { bg: "bg-red-500/10 text-red-700 dark:text-red-400", dot: "bg-red-500" },
 };
 
 function StatusBadge({ status }: { status: string }) {
@@ -68,29 +68,31 @@ function CctvIntelligencePluginsSection({ device }: { device: PlacedItem }) {
               key={plugin.id}
             >
               <div className="flex min-w-0 items-center gap-1.5">
-                <ShieldAlertIcon className="mt-0.5 size-3 shrink-0 text-muted-foreground/60" />
+                <ShieldAlertIcon className="mt-0.5 size-3 shrink-0 text-muted-foreground" />
                 <div className="min-w-0">
                   <p className="truncate text-[11px] font-medium text-foreground/80">{plugin.name}</p>
-                  <p className="font-mono text-[8px] text-muted-foreground/50 uppercase">{plugin.category} · vision</p>
+                  <p className="font-mono text-[8px] text-muted-foreground uppercase">{plugin.category} · vision</p>
                   {isDetection && detConfig && (
-                    <p className="text-[9px] text-muted-foreground/60">
+                    <p className="text-[9px] text-muted-foreground">
                       {(detConfig.alerts?.length ?? 0) > 0
                         ? `${detConfig.alerts.length} alert rule(s)`
-                        : "No alerts configured"}
+                        : "No alerts configured."}
                     </p>
                   )}
                   {plugin.kind === "segment-understanding" && config.kind === "segment-understanding" && (
-                    <p className="text-[9px] text-muted-foreground/60">
+                    <p className="text-[9px] text-muted-foreground">
                       {(config.alerts?.length ?? 0) > 0
                         ? `${config.alerts.length} scene rule(s)`
-                        : "Using operational review"}
+                        : "Using operational review."}
                     </p>
                   )}
                 </div>
               </div>
               <span
                 className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-medium ${
-                  config.enabled ? "bg-green-500/10 text-green-600" : "bg-muted text-muted-foreground"
+                  config.enabled
+                    ? "bg-green-500/10 text-green-700 dark:text-green-400"
+                    : "bg-muted text-muted-foreground"
                 }`}
               >
                 {config.enabled ? "On" : "Off"}
@@ -109,7 +111,7 @@ function CctvIntelligencePluginsSection({ device }: { device: PlacedItem }) {
 function PropRow({ label, value, monospace }: { label: string; value: string; monospace?: boolean }) {
   return (
     <div className="flex items-start justify-between gap-2">
-      <dt className="shrink-0 text-[10px] text-muted-foreground/60">{label}</dt>
+      <dt className="shrink-0 text-[10px] text-muted-foreground">{label}</dt>
       <dd
         className={
           monospace
@@ -210,15 +212,13 @@ export function DeviceDetailsPanel({
 
         {!selectedDeviceId && (
           <div className="flex flex-1 items-center justify-center px-2 text-center">
-            <span className="text-[11px] text-muted-foreground/50">
-              Click an IoT device on the map to view its events
-            </span>
+            <span className="text-[11px] text-muted-foreground">Click an IoT device on the map to view its events</span>
           </div>
         )}
 
         {selectedDeviceId && deviceEvents.length === 0 && !selectedDevice && (
           <div className="flex flex-1 items-center justify-center">
-            <span className="text-[11px] text-muted-foreground/50">No events for this device</span>
+            <span className="text-[11px] text-muted-foreground">No events for this device</span>
           </div>
         )}
 
@@ -229,11 +229,11 @@ export function DeviceDetailsPanel({
               <div className="flex items-start justify-between">
                 <div>
                   <p className="text-xs font-medium text-foreground">{selectedDevice.name}</p>
-                  <p className="text-[11px] text-muted-foreground/70">Type: {selectedDevice.type}</p>
+                  <p className="text-[11px] text-muted-foreground">Type: {selectedDevice.type}</p>
                   <div className="mt-1 flex items-center gap-1.5">
-                    <span className="text-[11px] text-muted-foreground/70">Status:</span>
+                    <span className="text-[11px] text-muted-foreground">Status:</span>
                     {readingLoading ? (
-                      <span className="text-[10px] text-muted-foreground/50">Loading…</span>
+                      <span className="text-[10px] text-muted-foreground">Loading…</span>
                     ) : (
                       <StatusBadge status={deviceStatus} />
                     )}
@@ -242,7 +242,7 @@ export function DeviceDetailsPanel({
                 <div className="flex items-center gap-1">
                   <button
                     aria-label="View device details"
-                    className="flex size-6 items-center justify-center rounded text-muted-foreground/50 transition-colors hover:bg-muted/40 hover:text-foreground"
+                    className="flex size-6 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground"
                     onClick={() => navigate({ to: "/device/$id", params: { id: selectedDevice.id } })}
                   >
                     <ExternalLinkIcon className="size-3.5" />
@@ -333,7 +333,7 @@ export function DeviceDetailsPanel({
                   streamName={simulationStream?.name}
                 />
                 {simulationStream && (
-                  <p className="text-[10px] text-muted-foreground/50">{simulationStream.label} (simulated)</p>
+                  <p className="text-[10px] text-muted-foreground">{simulationStream.label} (simulated)</p>
                 )}
               </div>
             )}
@@ -362,7 +362,7 @@ export function DeviceDetailsPanel({
                       >
                         <div className="flex items-center gap-1.5">
                           <EventSeverityBadge severity={event.severity} />
-                          <span className="text-muted-foreground/40">
+                          <span className="text-muted-foreground">
                             {new Date(event.createdAt).toLocaleTimeString()}
                           </span>
                         </div>
@@ -371,7 +371,7 @@ export function DeviceDetailsPanel({
                     ))}
                   </div>
                 ) : (
-                  <p className="text-[11px] leading-snug text-muted-foreground/50">
+                  <p className="text-[11px] leading-snug text-muted-foreground">
                     No events recorded for this device yet. Events appear here when the sensor triggers alerts or state
                     changes.
                   </p>

@@ -121,10 +121,10 @@ export function EventDetailsPanel({ event }: { event: FacilityEventView }) {
         <div className="flex flex-col gap-3 p-4">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <p className="font-mono text-[9px] tracking-wider text-muted-foreground/50 uppercase">Event details</p>
+              <p className="font-mono text-[9px] tracking-wider text-muted-foreground uppercase">Event details</p>
               <h3 className="mt-0.5 text-sm leading-snug font-medium text-foreground">{event.message}</h3>
               {event.occurrenceCount > 1 && (
-                <p className="mt-1 font-mono text-[9px] text-muted-foreground/60">
+                <p className="mt-1 font-mono text-[9px] text-muted-foreground">
                   {event.occurrenceCount} observations grouped into this incident
                 </p>
               )}
@@ -135,7 +135,7 @@ export function EventDetailsPanel({ event }: { event: FacilityEventView }) {
           {incidentSummary && (
             <section className="border border-violet-500/25 bg-violet-500/5 p-3">
               <p className="font-mono text-[9px] tracking-wider text-violet-700 uppercase dark:text-violet-400">
-                {incidentSummarySource === "ai" ? "AI incident summary" : "Incident summary"}
+                {incidentSummarySource === "ai" ? "AI Incident Summary" : "Incident Summary"}
               </p>
               <p className="mt-1 text-[11px] leading-relaxed text-foreground/80">{incidentSummary}</p>
             </section>
@@ -163,11 +163,11 @@ export function EventDetailsPanel({ event }: { event: FacilityEventView }) {
           )}
 
           <section className="border border-border bg-muted/20 p-3">
-            <p className="font-mono text-[9px] tracking-wider text-muted-foreground/50 uppercase">What happened</p>
+            <p className="font-mono text-[9px] tracking-wider text-muted-foreground uppercase">What happened</p>
             <p className="mt-1 text-[11px] leading-relaxed text-foreground/80">{description}</p>
             {reason && (
               <div className="mt-2 border-t border-border/60 pt-2">
-                <p className="text-[10px] text-muted-foreground/50">Reason</p>
+                <p className="text-[10px] text-muted-foreground">Reason</p>
                 <p className="mt-0.5 text-[11px] leading-relaxed text-foreground/75">{reason}</p>
               </div>
             )}
@@ -176,9 +176,7 @@ export function EventDetailsPanel({ event }: { event: FacilityEventView }) {
           {findings.length > 0 && (
             <section className="border border-border">
               <div className="border-b border-border/60 px-3 py-2">
-                <p className="font-mono text-[9px] tracking-wider text-muted-foreground/50 uppercase">
-                  Compiled findings
-                </p>
+                <p className="font-mono text-[9px] tracking-wider text-muted-foreground uppercase">Compiled findings</p>
               </div>
               {findings.map((finding, index) => (
                 <article className="border-b border-border/60 p-3 last:border-b-0" key={finding.key}>
@@ -189,7 +187,7 @@ export function EventDetailsPanel({ event }: { event: FacilityEventView }) {
                     <EventSeverityBadge severity={finding.severity} />
                   </div>
                   {finding.reason && (
-                    <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground/75">{finding.reason}</p>
+                    <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground">{finding.reason}</p>
                   )}
                 </article>
               ))}
@@ -199,11 +197,11 @@ export function EventDetailsPanel({ event }: { event: FacilityEventView }) {
           <section className="border border-border">
             <DetailRow label="Device" value={event.deviceName} />
             {event.zoneName && <DetailRow label="Zone" value={event.zoneName} />}
-            <DetailRow label="Event type" monospace value={event.type} />
+            <DetailRow label="Event Type" monospace value={event.type} />
             {event.occurrenceCount > 1 ? (
               <>
-                <DetailRow label="First observed" value={new Date(event.firstSeen).toLocaleString()} />
-                <DetailRow label="Last observed" value={new Date(event.lastSeen).toLocaleString()} />
+                <DetailRow label="First Observed" value={new Date(event.firstSeen).toLocaleString()} />
+                <DetailRow label="Last Observed" value={new Date(event.lastSeen).toLocaleString()} />
                 <DetailRow label="Observations" value={String(event.occurrenceCount)} />
               </>
             ) : (
@@ -234,7 +232,7 @@ export function EventDetailsPanel({ event }: { event: FacilityEventView }) {
           {event.occurrenceCount > 1 && (
             <section className="border border-border">
               <div className="border-b border-border/60 px-3 py-2">
-                <p className="font-mono text-[9px] tracking-wider text-muted-foreground/50 uppercase">
+                <p className="font-mono text-[9px] tracking-wider text-muted-foreground uppercase">
                   Observation history
                 </p>
               </div>
@@ -242,12 +240,12 @@ export function EventDetailsPanel({ event }: { event: FacilityEventView }) {
                 <div className="border-b border-border/60 px-3 py-2 last:border-b-0" key={occurrence.id}>
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-[10px] text-foreground/75">{occurrence.message}</p>
-                    <span className="shrink-0 font-mono text-[9px] text-muted-foreground/50">
+                    <span className="shrink-0 font-mono text-[9px] text-muted-foreground">
                       {new Date(occurrence.createdAt).toLocaleString()}
                     </span>
                   </div>
                   {occurrence.attachments.length > 0 && (
-                    <p className="mt-0.5 font-mono text-[9px] text-muted-foreground/45">
+                    <p className="mt-0.5 font-mono text-[9px] text-muted-foreground">
                       {occurrence.attachments.length} evidence {occurrence.attachments.length === 1 ? "file" : "files"}
                     </p>
                   )}
@@ -270,7 +268,7 @@ export function EventDetailsPanel({ event }: { event: FacilityEventView }) {
       <Dialog onOpenChange={setZoomOpen} open={zoomOpen}>
         <DialogContent className="flex h-[90vh] max-w-[95vw] flex-col gap-3 sm:max-w-6xl">
           <DialogHeader>
-            <DialogTitle>Evidence image</DialogTitle>
+            <DialogTitle>Evidence Image</DialogTitle>
           </DialogHeader>
           <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto border border-border bg-black/95">
             {selectedAttachment?.kind === "image" && (
@@ -330,7 +328,7 @@ function EventAttachmentViewer({
 }) {
   if (attachments.length === 0) {
     return (
-      <div className="flex min-h-28 flex-col items-center justify-center gap-2 border border-dashed border-border bg-muted/10 p-4 text-center text-muted-foreground/60">
+      <div className="flex min-h-28 flex-col items-center justify-center gap-2 border border-dashed border-border bg-muted/10 p-4 text-center text-muted-foreground">
         <ImageIcon className="size-5 opacity-50" />
         <p className="text-[10px]">No evidence attachments were captured for this event.</p>
       </div>
@@ -522,7 +520,7 @@ function buildAttachmentContext(
 function DetailRow({ label, value, monospace }: { label: string; value: string; monospace?: boolean }) {
   return (
     <div className="flex items-start justify-between gap-3 border-b border-border/60 px-3 py-2 last:border-b-0">
-      <dt className="shrink-0 text-[10px] text-muted-foreground/60">{label}</dt>
+      <dt className="shrink-0 text-[10px] text-muted-foreground">{label}</dt>
       <dd className={`text-right text-[10px] break-words text-foreground/75 ${monospace ? "font-mono" : ""}`}>
         {value}
       </dd>

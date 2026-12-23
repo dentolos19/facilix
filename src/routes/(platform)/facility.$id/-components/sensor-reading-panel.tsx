@@ -1,15 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { getLatestSensorReading } from "#/lib/functions/sensors";
-
-import type { PlacedItem } from "../-helpers/types";
+import type { PlacedItem } from "#/routes/(platform)/facility.$id/-helpers/types";
 
 export interface SensorReadingPanelProps {
   selectedDevice: PlacedItem;
   facilityId?: string;
 }
 
-type ReadingState = "idle" | "loading" | "ok" | "error";
 type SensorReading = {
   value: number;
   unit: string;
@@ -21,6 +19,8 @@ type SensorReading = {
   timestamp: Date | null;
 };
 
+const MIN_POLL_INTERVAL_SEC = 5;
+
 /**
  * Live sensor reading display for a selected Sensor device.
  *
@@ -31,71 +31,41 @@ type SensorReading = {
 export function SensorReadingPanel({ selectedDevice, facilityId }: SensorReadingPanelProps) {
   const { props } = selectedDevice;
   const dataSource = String(props.sensorDataSource ?? "simulation");
-  const pollInterval = Number(props.pollInterval ?? 30) * 1000;
+  // The editor stores whatever was typed, so an empty or tiny interval must not turn into a request loop.
+  const pollInterval = Math.max(MIN_POLL_INTERVAL_SEC, Number(props.pollInterval) || 30) * 1000;
   const threshold = Number(props.threshold ?? 0);
   const unit = String(props.unit ?? "");
 
   // Use the actual facility device ID for D1 queries
   const deviceId = selectedDevice.id;
 
-  const readingKey = `${dataSource}|${facilityId ?? ""}|${deviceId}|${pollInterval}`;
-  const [readingState, setReadingState] = useState<{
-    key: string;
-    reading: SensorReading | null;
-    state: ReadingState;
-  }>({ key: "", reading: null, state: "idle" });
-  const isCurrentReading = readingState.key === readingKey;
-  const reading = isCurrentReading ? readingState.reading : null;
-  const state = isCurrentReading ? readingState.state : "idle";
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const mountedRef = useRef(true);
+  const isPolled = Boolean(facilityId) && (dataSource === "simulation" || dataSource === "http-pull");
+  const [latest, setLatest] = useState<{ deviceId: string; reading: SensorReading | null; failed: boolean } | null>(
+    null,
+  );
+  const isCurrent = latest?.deviceId === deviceId;
+  const reading = isCurrent ? latest.reading : null;
 
   useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
+    if (!isPolled || !facilityId) return;
 
-  useEffect(() => {
-    // Clear any previous polling
-    if (timerRef.current) {
-      clearInterval(timerRef.current);
-      timerRef.current = null;
-    }
-    if (dataSource === "simulation" || dataSource === "http-pull") {
-      if (!facilityId) {
-        return;
-      }
-
-      const fetchReading = async () => {
-        if (!mountedRef.current) return;
-        setReadingState({ key: readingKey, reading: null, state: "loading" });
-        try {
-          const result = await getLatestSensorReading({ data: { facilityId, deviceId } });
-          if (!mountedRef.current) return;
-          if (result) {
-            setReadingState({ key: readingKey, reading: result, state: "ok" });
-          } else {
-            setReadingState({ key: readingKey, reading: null, state: "idle" });
-          }
-        } catch {
-          if (!mountedRef.current) return;
-          setReadingState({ key: readingKey, reading: null, state: "error" });
-        }
-      };
-
-      fetchReading();
-      timerRef.current = setInterval(fetchReading, pollInterval);
-    }
-
-    return () => {
-      if (timerRef.current) {
-        clearInterval(timerRef.current);
-        timerRef.current = null;
+    let canceled = false;
+    const refresh = async () => {
+      try {
+        const reading = await getLatestSensorReading({ data: { facilityId, deviceId } });
+        if (!canceled) setLatest({ deviceId, reading, failed: false });
+      } catch {
+        if (!canceled) setLatest({ deviceId, reading: null, failed: true });
       }
     };
-  }, [dataSource, facilityId, deviceId, pollInterval, readingKey]);
+
+    void refresh();
+    const timer = setInterval(() => void refresh(), pollInterval);
+    return () => {
+      canceled = true;
+      clearInterval(timer);
+    };
+  }, [isPolled, facilityId, deviceId, pollInterval]);
 
   const isAlert = reading !== null && threshold > 0 && reading.value > threshold;
 
@@ -107,44 +77,48 @@ export function SensorReadingPanel({ selectedDevice, facilityId }: SensorReading
 
       {dataSource === "simulation" && !facilityId && (
         <div className="flex items-center justify-center rounded-none border border-border bg-muted/40 px-3 py-4">
-          <span className="text-[11px] text-muted-foreground/50">Select a sensor device in edit mode</span>
+          <span className="text-[11px] text-muted-foreground">Select a sensor device in Edit mode.</span>
         </div>
       )}
 
-      {(dataSource === "simulation" || dataSource === "http-pull") && facilityId && state === "loading" && (
+      {isPolled && !isCurrent && (
         <div className="flex items-center justify-center rounded-none border border-border bg-muted/40 px-3 py-4">
           <div className="size-4 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-muted-foreground" />
-          <span className="ml-2 text-[11px] text-muted-foreground/60">Connecting…</span>
+          <span className="ml-2 text-[11px] text-muted-foreground">Connecting…</span>
         </div>
       )}
 
-      {(dataSource === "simulation" || dataSource === "http-pull") && facilityId && state === "error" && (
-        <div className="flex items-center justify-center rounded-none border border-border bg-muted/40 px-3 py-4">
-          <span className="text-[11px] text-muted-foreground/50">Monitoring data unavailable</span>
+      {isPolled && isCurrent && !reading && (
+        <div className="flex items-center justify-center rounded-none border border-border bg-muted/40 px-3 py-4 text-center">
+          <span className="text-[11px] text-muted-foreground">
+            {latest.failed
+              ? "Unable to load the reading. Trying again soon."
+              : "No readings yet. Start monitoring to collect them."}
+          </span>
         </div>
       )}
 
       {dataSource === "http-push" && (
         <div className="flex items-center justify-center rounded-none border border-border bg-muted/40 px-3 py-4">
-          <span className="text-[11px] text-muted-foreground/50">Waiting for device to push data</span>
+          <span className="text-[11px] text-muted-foreground">Waiting for the device to push data.</span>
         </div>
       )}
 
-      {reading && state === "ok" && (
+      {reading && (
         <div className="rounded-none border border-border bg-muted/20 p-3">
           {/* Main value */}
           <div className="flex items-baseline gap-1.5">
             <span className={`text-2xl font-bold tabular-nums ${isAlert ? "text-red-500" : "text-foreground"}`}>
               {reading.value.toFixed(1)}
             </span>
-            <span className="text-[11px] text-muted-foreground/70">{unit || reading.unit}</span>
+            <span className="text-[11px] text-muted-foreground">{unit || reading.unit}</span>
           </div>
 
           {/* Status badge */}
           <div className="mt-2 flex items-center gap-2">
             <StatusBadge status={reading.status} />
             {isAlert && (
-              <span className="rounded bg-red-500/10 px-1.5 py-0.5 text-[10px] font-medium text-red-500">
+              <span className="rounded bg-red-500/10 px-1.5 py-0.5 text-[10px] font-medium text-red-700 dark:text-red-400">
                 Threshold exceeded
               </span>
             )}
@@ -152,21 +126,21 @@ export function SensorReadingPanel({ selectedDevice, facilityId }: SensorReading
 
           {/* Secondary value */}
           {reading.secondaryValue != null && (
-            <p className="mt-1.5 text-[11px] text-muted-foreground/60">
+            <p className="mt-1.5 text-[11px] text-muted-foreground">
               Occupancy: <span className="text-foreground/80 tabular-nums">{reading.secondaryValue}</span>
               {reading.secondaryUnit ? ` ${reading.secondaryUnit}` : ""}
             </p>
           )}
 
           {/* Telemetry metadata */}
-          <div className="mt-2 flex gap-3 text-[10px] text-muted-foreground/50">
+          <div className="mt-2 flex gap-3 text-[10px] text-muted-foreground">
             <span>Battery: {reading.batteryPct?.toFixed(0) ?? "—"}%</span>
             <span>Signal: {reading.signalRssiDbm ?? "—"} dBm</span>
           </div>
 
           {/* Timestamp */}
           {reading.timestamp && (
-            <p className="mt-1 text-[10px] text-muted-foreground/40">{new Date(reading.timestamp).toLocaleString()}</p>
+            <p className="mt-1 text-[10px] text-muted-foreground">{new Date(reading.timestamp).toLocaleString()}</p>
           )}
         </div>
       )}
@@ -178,10 +152,10 @@ export function SensorReadingPanel({ selectedDevice, facilityId }: SensorReading
 
 function StatusBadge({ status }: { status: string }) {
   const colorMap: Record<string, string> = {
-    ok: "bg-green-500/10 text-green-500",
-    degraded: "bg-amber-500/10 text-amber-500",
-    offline: "bg-red-500/10 text-red-500",
-    error: "bg-red-500/10 text-red-500",
+    ok: "bg-green-500/10 text-green-700 dark:text-green-400",
+    degraded: "bg-amber-500/10 text-amber-700 dark:text-amber-400",
+    offline: "bg-red-500/10 text-red-700 dark:text-red-400",
+    error: "bg-red-500/10 text-red-700 dark:text-red-400",
   };
 
   const labelMap: Record<string, string> = {

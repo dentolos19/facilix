@@ -153,13 +153,13 @@ function LiveVideoElement({
           {state === "loading" && (
             <>
               <div className="size-5 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-muted-foreground" />
-              <span className="text-[11px] text-muted-foreground/60">Connecting…</span>
+              <span className="text-[11px] text-muted-foreground">Connecting…</span>
             </>
           )}
           {state === "error" && (
             <>
               <VideoIcon className="size-6 text-muted-foreground/40" />
-              <span className="text-[11px] text-muted-foreground/50">Stream unavailable</span>
+              <span className="text-[11px] text-muted-foreground">Stream unavailable</span>
             </>
           )}
         </div>
@@ -188,7 +188,7 @@ export function CctvPlayer({
       <Placeholder
         className={cn(showAdvancedControls ? "h-full min-h-0" : "aspect-video", className)}
         icon={VideoIcon}
-        text="Connect a stream source to view live footage"
+        text="Connect a stream source to view live footage."
       />
     );
   }
@@ -302,7 +302,7 @@ function usePlaybackControls(videoRef: React.RefObject<HTMLVideoElement | null>)
   const togglePlay = () => {
     const video = videoRef.current;
     if (!video) return;
-    if (video.paused) video.play();
+    if (video.paused) void video.play().catch(() => {});
     else video.pause();
   };
 
@@ -359,7 +359,7 @@ function InlinePlaybackControls({
       <div className="flex items-center gap-1">
         <button
           aria-label={playing ? "Pause" : "Play"}
-          className="flex size-8 items-center justify-center rounded text-white/80 transition-colors hover:bg-white/10 hover:text-white"
+          className="flex size-8 items-center justify-center rounded text-white/80 transition-colors hover:bg-white/10 hover:text-white pointer-coarse:size-10"
           onClick={(event) => {
             event.stopPropagation();
             togglePlay();
@@ -369,7 +369,7 @@ function InlinePlaybackControls({
         </button>
         <button
           aria-label={muted ? "Unmute" : "Mute"}
-          className="flex size-8 items-center justify-center rounded text-white/80 transition-colors hover:bg-white/10 hover:text-white"
+          className="flex size-8 items-center justify-center rounded text-white/80 transition-colors hover:bg-white/10 hover:text-white pointer-coarse:size-10"
           onClick={(event) => {
             event.stopPropagation();
             toggleMute();
@@ -392,7 +392,7 @@ function InlinePlaybackControls({
         <div className="flex-1" />
         <button
           aria-label="Fullscreen"
-          className="flex size-8 items-center justify-center rounded text-white/80 transition-colors hover:bg-white/10 hover:text-white"
+          className="flex size-8 items-center justify-center rounded text-white/80 transition-colors hover:bg-white/10 hover:text-white pointer-coarse:size-10"
           onClick={(event) => {
             event.stopPropagation();
             toggleFullscreen();
@@ -493,7 +493,7 @@ function CctvExpandedDialog({
   const togglePlay = () => {
     const video = videoRef.current;
     if (!video) return;
-    if (video.paused) video.play();
+    if (video.paused) void video.play().catch(() => {});
     else video.pause();
     resetHideTimer();
   };
@@ -597,7 +597,7 @@ function CctvExpandedDialog({
                 {/* Play/Pause */}
                 <button
                   aria-label={playing ? "Pause" : "Play"}
-                  className="flex size-8 items-center justify-center rounded text-white/80 transition-colors hover:bg-white/10 hover:text-white"
+                  className="flex size-8 items-center justify-center rounded text-white/80 transition-colors hover:bg-white/10 hover:text-white pointer-coarse:size-10"
                   onClick={togglePlay}
                 >
                   {playing ? <PauseIcon className="size-4" /> : <PlayIcon className="size-4" />}
@@ -606,7 +606,7 @@ function CctvExpandedDialog({
                 {/* Volume */}
                 <button
                   aria-label={muted ? "Unmute" : "Mute"}
-                  className="flex size-8 items-center justify-center rounded text-white/80 transition-colors hover:bg-white/10 hover:text-white"
+                  className="flex size-8 items-center justify-center rounded text-white/80 transition-colors hover:bg-white/10 hover:text-white pointer-coarse:size-10"
                   onClick={toggleMute}
                 >
                   {muted ? <VolumeXIcon className="size-4" /> : <Volume2Icon className="size-4" />}
@@ -631,7 +631,7 @@ function CctvExpandedDialog({
                 {/* Fullscreen */}
                 <button
                   aria-label="Fullscreen"
-                  className="flex size-8 items-center justify-center rounded text-white/80 transition-colors hover:bg-white/10 hover:text-white"
+                  className="flex size-8 items-center justify-center rounded text-white/80 transition-colors hover:bg-white/10 hover:text-white pointer-coarse:size-10"
                   onClick={toggleFullscreen}
                 >
                   <MaximizeIcon className="size-4" />
@@ -660,7 +660,7 @@ function Placeholder({
     <div className={cn("relative w-full overflow-hidden rounded-none border border-border bg-muted/40", className)}>
       <div className="flex h-full flex-col items-center justify-center gap-2">
         <Icon className="size-6 text-muted-foreground/40" />
-        <span className="text-[11px] text-muted-foreground/50">{text}</span>
+        <span className="text-[11px] text-muted-foreground">{text}</span>
       </div>
     </div>
   );

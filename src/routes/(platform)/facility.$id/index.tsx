@@ -1,5 +1,3 @@
-"use client";
-
 import { useHotkeys } from "@tanstack/react-hotkeys";
 import { createFileRoute } from "@tanstack/react-router";
 import {
@@ -32,6 +30,9 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { toast } from "sonner";
 
 import { ChatAssistant } from "#/components/chat-assistant";
+import { ConfirmDialog } from "#/components/confirm-dialog";
+import { LoadFailed } from "#/components/load-failed";
+import { monitoringStatusLabel } from "#/components/status-indicator";
 import { Button } from "#/components/ui/button";
 import {
   Dialog,
@@ -53,11 +54,13 @@ import {
   MenubarShortcut,
   MenubarTrigger,
 } from "#/components/ui/menubar";
+import { PlatformTabs } from "#/components/ui/platform-tabs";
 import { Popover, PopoverContent, PopoverTrigger } from "#/components/ui/popover";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "#/components/ui/resizable";
 import { Separator } from "#/components/ui/separator";
 import { Switch } from "#/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip";
+import { useIsMobile } from "#/hooks/use-mobile";
 import {
   type FacilityEventRow,
   type FacilityEventView,
@@ -111,40 +114,29 @@ export const Route = createFileRoute("/(platform)/facility/$id/")({
   }),
 });
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="flex flex-col gap-1">
-      <Label className="text-[11px] font-medium text-muted-foreground">{label}</Label>
-      {children}
-    </div>
-  );
-}
-
-/** Human-readable label for a MonitoringStatus value. */
-function monitoringStatusLabel(status: MonitoringStatus): string {
-  switch (status) {
-    case "running":
-      return "Running";
-    case "starting":
-      return "Starting…";
-    case "stopping":
-      return "Stopping…";
-    case "stopped":
-      return "Stopped";
-    case "error":
-      return "Error";
-  }
-}
-
-function parseRows<T>(value: unknown, source: string): T[] {
-  if (!Array.isArray(value)) throw new Error(`${source} returned an invalid event list`);
-  return value as T[];
-}
+const SETTINGS_TABS = [
+  { id: "general", label: "General" },
+  { id: "events", label: "Events" },
+  { id: "members", label: "Members" },
+] as const;
+const AUTOSAVE_DELAY_MS = 2_000;
+const AUTOSAVE_RETRY_DELAY_MS = 30_000;
+const EVENT_REFRESH_INTERVAL_MS = 1_000;
+const RECONNECT_DELAY_MS = 3_000;
+const MAX_RECONNECT_DELAY_MS = 60_000;
+/** The Observer closes a socket with this code when its user lost access. */
+const ACCESS_REMOVED_CODE = 1008;
 
 function Page() {
+  const { id } = Route.useParams();
+  // The key drops one facility's layout, undo history, and pending saves before another is shown.
+  return <FacilityPage facilityId={id} key={id} />;
+}
+
+function FacilityPage({ facilityId }: { facilityId: string }) {
   const navigate = Route.useNavigate();
-  const { id: facilityId } = Route.useParams();
   const { mode, view } = Route.useSearch();
+  const isMobile = useIsMobile();
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
   const editMode: EditMode = mode === "edit" ? "edit" : "monitoring";
@@ -170,18 +162,22 @@ function Page() {
   const [placedItems, setPlacedItems] = useState<PlacedItem[]>([]);
   const [facilityName, setFacilityName] = useState("");
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [isSaving, setIsSaving] = useState(false);
   const [isDirty, setIsDirty] = useState(false);
+  const [autosaveDelay, setAutosaveDelay] = useState(AUTOSAVE_DELAY_MS);
+  const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsName, setSettingsName] = useState("");
-  const [settingsTab, setSettingsTab] = useState<"general" | "events" | "members">("general");
+  const [settingsTab, setSettingsTab] = useState<(typeof SETTINGS_TABS)[number]["id"]>("general");
   const [settings, setSettings] = useState<FacilitySettings>({ globalEvents: { enabledLogTypes: [] } });
   const [members, setMembers] = useState<FacilityMemberRow[]>([]);
   const [memberEmail, setMemberEmail] = useState("");
   const [isAddingMember, setIsAddingMember] = useState(false);
   const [membersLoading, setMembersLoading] = useState(false);
+  const [memberToRemove, setMemberToRemove] = useState<FacilityMemberRow | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [deleting, setDeleting] = useState(false);
   const [isDuplicating, setIsDuplicating] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [importConfirmOpen, setImportConfirmOpen] = useState(false);
@@ -207,17 +203,13 @@ function Page() {
 
   const handleClearContainerLogs = useCallback(async () => {
     try {
-      const result = await clearContainerLogs({ data: { facilityId } });
-      if (result.success) {
-        setFacilityEvents([]);
-        setAllEvents([]);
-        setMonitoringSelection(null);
-        toast.success("Events cleared");
-      } else {
-        toast.error("Failed to clear events");
-      }
+      await clearContainerLogs({ data: { facilityId } });
+      setFacilityEvents([]);
+      setAllEvents([]);
+      setMonitoringSelection(null);
+      toast.success("Events cleared.");
     } catch {
-      toast.error("Failed to clear events");
+      toast.error("Unable to clear the events. Please try again.");
     }
   }, [facilityId]);
 
@@ -241,95 +233,107 @@ function Page() {
 
   // ── Load persisted data on mount ────────────────────────────────────────
   useEffect(() => {
+    let canceled = false;
     (async () => {
+      setIsLoading(true);
+      setLoadError(null);
       try {
         const [snapshot, settingsRow] = await Promise.all([
           loadFacility({ data: { id: facilityId } }),
           getFacilitySettings({ data: { facilityId } }),
         ]);
+        if (canceled) return;
         setFacilityName(snapshot.name);
         setSettingsName(snapshot.name);
         setSettings(settingsRow.settings);
         const items = fromSnapshot(snapshot.canvasData, snapshot.zones, snapshot.devices);
         setPlacedItems(recomputeZoneLinks(items));
-      } catch (err) {
-        toast.error("Failed to load facility data");
-        console.error(err);
+      } catch (error) {
+        if (!canceled) setLoadError(error instanceof Error ? error.message : "Unable to load the facility.");
       } finally {
-        setIsLoading(false);
+        if (!canceled) setIsLoading(false);
       }
     })();
-  }, [facilityId]);
+    return () => {
+      canceled = true;
+    };
+  }, [facilityId, loadAttempt]);
 
-  // ── Connect to the Observer DO via WebSocket ──────────────────────────
+  // ── Load events from D1, and again whenever the Observer reports one ──
   useEffect(() => {
+    if (isLoading || loadError) return;
+
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
     const wsUrl = `${protocol}//${window.location.host}/api/facility/${facilityId}/observer/ws`;
 
     let ws: WebSocket | null = null;
-    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+    let reconnectDelay = RECONNECT_DELAY_MS;
+    let isRefreshing = false;
+    let isStale = false;
     let isDestroyed = false;
 
-    function connect() {
-      if (isDestroyed) return;
-      ws = new WebSocket(wsUrl);
-
-      ws.addEventListener("open", () => {
-        if (isDestroyed) return ws?.close();
-      });
-
-      ws.addEventListener("message", (event: MessageEvent) => {
+    // One refresh at a time: events that arrive meanwhile share the next one.
+    async function refreshEvents() {
+      if (isRefreshing) {
+        isStale = true;
+        return;
+      }
+      isRefreshing = true;
+      isStale = false;
+      try {
+        const [filtered, all] = await Promise.all([
+          getFacilityEvents({ data: { facilityId, limit: 500, includeGroupingContext: true } }),
+          getAllFacilityEvents({ data: { facilityId } }),
+        ]);
         if (isDestroyed) return;
+        setFacilityEvents(filtered);
+        setAllEvents(all);
+      } catch {
+        if (!isDestroyed) toast.error("Unable to load the latest events.", { id: "facility-events" });
+      }
+      refreshTimer = setTimeout(() => {
+        isRefreshing = false;
+        if (isStale) void refreshEvents();
+      }, EVENT_REFRESH_INTERVAL_MS);
+    }
+
+    function connect() {
+      ws = new WebSocket(wsUrl);
+      ws.addEventListener("message", (event: MessageEvent<string>) => {
+        if (isDestroyed) return;
+        reconnectDelay = RECONNECT_DELAY_MS;
         try {
-          const msg: ObserverSocketMessage = JSON.parse(event.data);
-          switch (msg.type) {
-            case "snapshot":
-            case "event":
-              // Refetch both filtered and unfiltered events from D1
-              getFacilityEvents({ data: { facilityId, limit: 500, includeGroupingContext: true } })
-                .then((rows) => setFacilityEvents(parseRows<FacilityEventView>(rows, "getFacilityEvents")))
-                .catch(() => {});
-              getAllFacilityEvents({ data: { facilityId } })
-                .then((rows) => setAllEvents(parseRows<FacilityEventRow>(rows, "getAllFacilityEvents")))
-                .catch(() => {});
-              break;
-          }
+          const message = JSON.parse(event.data) as ObserverSocketMessage;
+          if (message.type === "snapshot" || message.type === "event") void refreshEvents();
         } catch {
-          // Ignore malformed messages
+          // Ignore malformed messages.
         }
       });
-
-      ws.addEventListener("close", () => {
-        ws = null;
-        if (!isDestroyed) {
-          // Reconnect after 3 seconds
-          reconnectTimer = setTimeout(connect, 3000);
+      // A failed connection also ends here.
+      ws.addEventListener("close", (event) => {
+        if (isDestroyed) return;
+        if (event.code === ACCESS_REMOVED_CODE) {
+          toast.error("You no longer have access to this facility.");
+          void navigate({ to: "/dashboard" });
+          return;
         }
-      });
-
-      ws.addEventListener("error", () => {
-        // close event will fire after error, triggering reconnect
+        reconnectTimer = setTimeout(connect, reconnectDelay);
+        reconnectDelay = Math.min(reconnectDelay * 2, MAX_RECONNECT_DELAY_MS);
       });
     }
 
+    void refreshEvents();
     connect();
 
     return () => {
       isDestroyed = true;
-      if (reconnectTimer) clearTimeout(reconnectTimer);
+      clearTimeout(reconnectTimer);
+      clearTimeout(refreshTimer);
       ws?.close();
     };
-  }, [facilityId]);
-
-  // ── Fetch initial facility events from D1 on mount ─────────────────────
-  useEffect(() => {
-    getFacilityEvents({ data: { facilityId, limit: 500, includeGroupingContext: true } })
-      .then((rows) => setFacilityEvents(parseRows<FacilityEventView>(rows, "getFacilityEvents")))
-      .catch(() => {});
-    getAllFacilityEvents({ data: { facilityId } })
-      .then((rows) => setAllEvents(parseRows<FacilityEventRow>(rows, "getAllFacilityEvents")))
-      .catch(() => {});
-  }, [facilityId]);
+  }, [facilityId, isLoading, loadError, navigate]);
 
   // ── Fetch initial monitoring status on mount ───────────────────────────
   useEffect(() => {
@@ -416,7 +420,23 @@ function Page() {
     [saveSnapshot],
   );
 
+  const addItemInMiddle = useCallback(
+    (type: PlacedItemType) => {
+      const canvas = canvasAreaRef.current?.getBoundingClientRect();
+      if (!canvas || isLoading) return;
+      // A zone is placed by its corner, and a device by its center.
+      const offset = type === "Zone" ? DEFAULT_SIZES.Zone : { width: 0, height: 0 };
+      addPlacedItem(
+        type,
+        Math.round((canvas.width - offset.width) / 2),
+        Math.round((canvas.height - offset.height) / 2),
+      );
+    },
+    [addPlacedItem, isLoading],
+  );
+
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
+  const [selectedItemIds, setSelectedItemIds] = useState<Set<string>>(new Set());
   const [monitoringSelection, setMonitoringSelection] = useState<MonitoringSelection>(null);
 
   const [hoveredItemId, setHoveredItemId] = useState<string | null>(null);
@@ -523,6 +543,11 @@ function Page() {
     },
     [saveSnapshot],
   );
+
+  const handleDeleteSelection = useCallback(() => {
+    deleteItems(selectedItemIds.size > 0 ? [...selectedItemIds] : selectedItemId ? [selectedItemId] : []);
+    setSelectedItemIds(new Set());
+  }, [deleteItems, selectedItemId, selectedItemIds]);
 
   const moveItemUp = useCallback(
     (id: string) => {
@@ -653,11 +678,11 @@ function Page() {
       if (requestVersion !== monitoringRequestVersionRef.current) return false;
 
       if (confirmedStatus === targetStatus) {
-        toast.success(action === "start" ? "Monitoring started" : "Monitoring stopped");
+        toast.success(action === "start" ? "Monitoring started." : "Monitoring stopped.");
         return true;
       }
 
-      toast.error(action === "start" ? "Failed to start monitoring" : "Failed to stop monitoring");
+      toast.error(action === "start" ? "Unable to start monitoring." : "Unable to stop monitoring.");
       return false;
     },
     [facilityId],
@@ -672,13 +697,13 @@ function Page() {
       if (source === "simulation") {
         const stream = String(dev.props.simulationStream ?? "");
         if (!stream) {
-          toast.error(`CCTV "${dev.name}": select a simulation stream before starting monitoring`);
+          toast.error(`CCTV "${dev.name}": select a simulation stream before starting monitoring.`);
           return;
         }
       } else {
         const url = String(dev.props.streamUrl ?? "");
         if (!url) {
-          toast.error(`CCTV "${dev.name}": enter a stream URL before starting monitoring`);
+          toast.error(`CCTV "${dev.name}": enter a stream URL before starting monitoring.`);
           return;
         }
       }
@@ -693,25 +718,48 @@ function Page() {
 
   // ── Save ─────────────────────────────────────────────────────────────────
 
+  // Saves run one after another, so an older layout never lands on top of a newer one.
+  const saveLayout = useCallback(
+    (name: string) => {
+      const save = async () => {
+        const items = placedItemsRef.current;
+        await saveFacility({
+          data: {
+            facilityId,
+            name,
+            canvasData: toCanvasData(items),
+            zones: toZonePayloads(facilityId, items),
+            devices: toDevicePayloads(facilityId, items),
+          },
+        });
+        // Edits made while the request ran still need saving.
+        if (placedItemsRef.current === items) setIsDirty(false);
+      };
+      saveQueueRef.current = saveQueueRef.current.then(save, save);
+      return saveQueueRef.current;
+    },
+    [facilityId],
+  );
+
   const handleSave = useCallback(
     async ({ silent = false } = {}) => {
+      if (isLoading || loadError) return;
       setIsSaving(true);
       try {
-        const items = placedItemsRef.current;
-        const canvasData = toCanvasData(items);
-        const zones = toZonePayloads(facilityId, items);
-        const devices = toDevicePayloads(facilityId, items);
-        await saveFacility({ data: { facilityId, name: facilityName, canvasData, zones, devices } });
-        setIsDirty(false);
-        if (!silent) toast.success("Facility saved");
-      } catch (err) {
-        toast.error("Failed to save facility");
-        console.error(err);
+        await saveLayout(facilityName);
+        setAutosaveDelay(AUTOSAVE_DELAY_MS);
+        toast.dismiss("facility-save");
+        if (!silent) toast.success("Facility saved.");
+      } catch {
+        setAutosaveDelay(AUTOSAVE_RETRY_DELAY_MS);
+        toast.error("Unable to save the facility. Facilix will keep trying while this page is open.", {
+          id: "facility-save",
+        });
       } finally {
         setIsSaving(false);
       }
     },
-    [facilityId, facilityName],
+    [facilityName, isLoading, loadError, saveLayout],
   );
 
   const handleExport = useCallback(() => {
@@ -732,7 +780,7 @@ function Page() {
     link.download = `${safeName || "facility"}-layout.json`;
     link.click();
     URL.revokeObjectURL(url);
-    toast.success("Facility layout exported");
+    toast.success("Facility layout exported.");
   }, [facilityName]);
 
   const handleImportClick = useCallback(() => {
@@ -746,16 +794,16 @@ function Page() {
   const handleDuplicate = useCallback(async () => {
     setIsDuplicating(true);
     try {
+      if (isDirty) await saveLayout(facilityName);
       const result = await duplicateFacility({ data: { id: facilityId } });
-      toast.success(`Duplicated as "${result.name}"`);
+      toast.success(`Duplicated as "${result.name}".`);
       navigate({ to: "/facility/$id", params: { id: result.id }, search: { mode: "edit" } });
-    } catch (err) {
-      toast.error("Failed to duplicate facility");
-      console.error(err);
+    } catch {
+      toast.error("Unable to duplicate the facility. Please try again.");
     } finally {
       setIsDuplicating(false);
     }
-  }, [facilityId, navigate]);
+  }, [facilityId, facilityName, isDirty, navigate, saveLayout]);
 
   const processImport = useCallback(
     async (file: File) => {
@@ -825,14 +873,12 @@ function Page() {
     }
   }, [pendingImportFile, processImport]);
 
-  // ── Auto-save (2 s debounce) ────────────────────────────────────────────
+  // ── Auto-save ───────────────────────────────────────────────────────────
   useEffect(() => {
-    if (!isDirty || editMode !== "edit" || isSaving) return;
-    const timer = setTimeout(() => {
-      handleSave({ silent: true });
-    }, 2000);
+    if (!isDirty || isSaving) return;
+    const timer = setTimeout(() => void handleSave({ silent: true }), autosaveDelay);
     return () => clearTimeout(timer);
-  }, [isDirty, editMode, isSaving, handleSave]);
+  }, [autosaveDelay, isDirty, isSaving, handleSave]);
 
   // ── Warn before closing tab with unsaved changes ───────────────────────
   useEffect(() => {
@@ -848,40 +894,24 @@ function Page() {
     if (!settingsName.trim()) return;
     setIsSaving(true);
     try {
-      const items = placedItemsRef.current;
-      const canvasData = toCanvasData(items);
-      const zones = toZonePayloads(facilityId, items);
-      const devices = toDevicePayloads(facilityId, items);
-      await Promise.all([
-        saveFacility({
-          data: { facilityId, name: settingsName.trim(), canvasData, zones, devices },
-        }),
-        saveFacilitySettings({ data: { facilityId, settings } }),
-      ]);
+      await Promise.all([saveLayout(settingsName.trim()), saveFacilitySettings({ data: { facilityId, settings } })]);
       setFacilityName(settingsName.trim());
       setSettingsOpen(false);
-      setIsDirty(false);
-      toast.success("Facility settings saved");
-    } catch (err) {
-      toast.error("Failed to save settings");
-      console.error(err);
+      toast.success("Settings saved.");
+    } catch {
+      toast.error("Unable to save the settings. Please try again.");
     } finally {
       setIsSaving(false);
     }
-  }, [facilityId, settingsName, settings]);
+  }, [facilityId, saveLayout, settingsName, settings]);
 
   const handleDelete = useCallback(async () => {
-    setDeleting(true);
     try {
       await deleteFacility({ data: { id: facilityId } });
-      setConfirmDelete(false);
-      toast.success("Facility deleted");
-      navigate({ to: "/dashboard" });
-    } catch (err) {
-      toast.error("Failed to delete facility");
-      console.error(err);
-      setDeleting(false);
-      setConfirmDelete(false);
+      toast.success("Facility deleted.");
+      await navigate({ to: "/dashboard" });
+    } catch {
+      toast.error("Unable to delete the facility. Please try again.");
     }
   }, [facilityId, navigate]);
 
@@ -891,7 +921,7 @@ function Page() {
       const result = await getFacilityMembers({ data: { facilityId } });
       setMembers(result);
     } catch {
-      toast.error("Failed to load members");
+      toast.error("Unable to load the members.");
     } finally {
       setMembersLoading(false);
     }
@@ -903,11 +933,10 @@ function Page() {
     try {
       await addFacilityMember({ data: { facilityId, email: memberEmail.trim() } });
       setMemberEmail("");
-      toast.success("Member added");
+      toast.success("Member added.");
       void fetchMembers();
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "Failed to add member";
-      toast.error(message);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to add the member.");
     } finally {
       setIsAddingMember(false);
     }
@@ -917,10 +946,10 @@ function Page() {
     async (userId: string) => {
       try {
         await removeFacilityMember({ data: { facilityId, userId } });
-        toast.success("Member removed");
+        toast.success("Member removed.");
         void fetchMembers();
       } catch {
-        toast.error("Failed to remove member");
+        toast.error("Unable to remove the member. Please try again.");
       }
     },
     [facilityId, fetchMembers],
@@ -961,8 +990,19 @@ function Page() {
     { hotkey: "Mod+S", callback: () => handleSave(), options: { enabled: editMode === "edit" } },
   ]);
 
+  if (loadError) {
+    return (
+      <LoadFailed
+        message={loadError}
+        onRetry={() => setLoadAttempt((attempt) => attempt + 1)}
+        title="Facility Unavailable"
+      />
+    );
+  }
+
   return (
-    <div className="flex h-dvh w-dvw flex-col overflow-hidden">
+    <main className="flex h-dvh w-dvw flex-col overflow-hidden">
+      <h1 className="sr-only">{facilityName || "Facility"}</h1>
       {/* ── Menubar ── */}
       <input
         accept="image/jpeg,image/png,image/webp,.json"
@@ -971,7 +1011,7 @@ function Page() {
         ref={fileInputRef}
         type="file"
       />
-      <Menubar className="shrink-0 rounded-none border-x-0 border-t-0">
+      <Menubar className="shrink-0 overflow-x-auto rounded-none border-x-0 border-t-0">
         <MenubarMenu>
           <MenubarTrigger>File</MenubarTrigger>
           <MenubarContent>
@@ -1014,7 +1054,6 @@ function Page() {
                 if (isDirty) handleSave({ silent: true });
                 navigate({ to: "/dashboard" });
               }}
-              variant="destructive"
             >
               <ArrowLeftIcon className="mr-2 size-4" />
               Back to Dashboard
@@ -1035,7 +1074,7 @@ function Page() {
                 Redo <MenubarShortcut>⇧⌘Z</MenubarShortcut>
               </MenubarItem>
               <MenubarSeparator />
-              <MenubarItem>
+              <MenubarItem disabled={!selectedItemId && selectedItemIds.size === 0} onClick={handleDeleteSelection}>
                 <Trash2Icon className="mr-2 size-4" />
                 Delete <MenubarShortcut>⌫</MenubarShortcut>
               </MenubarItem>
@@ -1055,9 +1094,7 @@ function Page() {
                       ? "Changing…"
                       : monitoringStatus === "running"
                         ? "Stop monitoring"
-                        : monitoringStatus === "stopped"
-                          ? "Start monitoring"
-                          : "Start monitoring"
+                        : "Start monitoring"
                   }
                   disabled={isMonitoringChanging || monitoringStatus === "starting" || monitoringStatus === "stopping"}
                   onClick={monitoringStatus === "running" ? handleStopMonitoring : handleStartMonitoring}
@@ -1239,7 +1276,6 @@ function Page() {
           <Dialog
             onOpenChange={(open) => {
               setSettingsOpen(open);
-              setConfirmDelete(false);
               setSettingsTab("general");
               if (open) setSettingsName(facilityName);
             }}
@@ -1248,7 +1284,7 @@ function Page() {
             <Tooltip>
               <TooltipTrigger asChild>
                 <DialogTrigger asChild>
-                  <Button aria-label="Settings" size="icon-sm" variant="ghost">
+                  <Button aria-label="Settings" disabled={isLoading} size="icon-sm" variant="ghost">
                     <SettingsIcon />
                   </Button>
                 </DialogTrigger>
@@ -1260,63 +1296,54 @@ function Page() {
                 <DialogTitle>Facility Settings</DialogTitle>
                 <DialogDescription>Edit facility metadata and preferences.</DialogDescription>
               </DialogHeader>
-              <div className="flex border-b border-border">
-                {[
-                  { id: "general", label: "General" },
-                  { id: "events", label: "Events" },
-                  { id: "members", label: "Members" },
-                ].map((tab) => (
-                  <button
-                    className={`relative flex-1 px-4 py-3 text-center text-sm font-medium transition-colors ${
-                      settingsTab === tab.id
-                        ? "border-b-2 border-primary text-foreground"
-                        : "text-muted-foreground hover:text-foreground"
-                    }`}
-                    key={tab.id}
-                    onClick={() => {
-                      setSettingsTab(tab.id as "general" | "events" | "members");
-                      if (tab.id === "members") fetchMembers();
-                    }}
-                    type="button"
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
+              <PlatformTabs
+                activeTab={settingsTab}
+                onChange={(tab) => {
+                  setSettingsTab(tab);
+                  if (tab === "members") void fetchMembers();
+                }}
+                tabs={SETTINGS_TABS}
+              />
               {settingsTab === "members" ? (
                 <div className="flex flex-col gap-4 p-4">
-                  <div className="flex items-end gap-2">
-                    <div className="flex-1">
+                  <form
+                    className="flex items-end gap-2"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void handleAddMember();
+                    }}
+                  >
+                    <div className="flex flex-1 flex-col gap-1.5">
                       <Label className="text-xs" htmlFor="member-email">
-                        Add member by email
+                        Email Address
                       </Label>
                       <Input
                         disabled={isAddingMember}
                         id="member-email"
                         onChange={(e) => setMemberEmail(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") handleAddMember();
-                        }}
                         placeholder="user@example.com"
+                        type="email"
                         value={memberEmail}
                       />
                     </div>
-                    <Button disabled={!memberEmail.trim() || isAddingMember} onClick={handleAddMember} size="sm">
+                    <Button disabled={!memberEmail.trim() || isAddingMember} type="submit">
                       {isAddingMember ? (
                         <Loader2 className="size-4 animate-spin" />
                       ) : (
                         <UserPlusIcon className="size-4" />
                       )}
-                      Add
+                      Add Member
                     </Button>
-                  </div>
+                  </form>
                   <Separator />
                   {membersLoading ? (
                     <div className="flex items-center justify-center py-6">
                       <Loader2 className="size-5 animate-spin text-muted-foreground" />
                     </div>
                   ) : members.length === 0 ? (
-                    <p className="py-2 text-center text-xs text-muted-foreground">No members yet</p>
+                    <p className="py-2 text-center text-xs text-muted-foreground">
+                      No members yet. Add one by email address.
+                    </p>
                   ) : (
                     <div className="flex flex-col gap-1">
                       {members.map((member) => (
@@ -1335,7 +1362,7 @@ function Page() {
                           </div>
                           <Button
                             aria-label={`Remove ${member.userName}`}
-                            onClick={() => handleRemoveMember(member.userId)}
+                            onClick={() => setMemberToRemove(member)}
                             size="icon-sm"
                             variant="ghost"
                           >
@@ -1372,7 +1399,7 @@ function Page() {
                                     <span className="ml-1.5 text-[10px] text-muted-foreground">(always on)</span>
                                   )}
                                   {logType.highVolume && (
-                                    <span className="ml-1.5 text-[10px] text-amber-600 dark:text-amber-400">
+                                    <span className="ml-1.5 text-[10px] text-amber-700 dark:text-amber-400">
                                       high volume
                                     </span>
                                   )}
@@ -1402,13 +1429,12 @@ function Page() {
                 </div>
               ) : (
                 <div className="p-4">
-                  <Field label="Facility name">
-                    <Input
-                      onChange={(e) => setSettingsName(e.target.value)}
-                      placeholder="Enter facility name"
-                      value={settingsName}
-                    />
-                  </Field>
+                  <div className="flex flex-col gap-1.5">
+                    <Label className="text-xs" htmlFor="facility-name">
+                      Facility Name
+                    </Label>
+                    <Input id="facility-name" onChange={(e) => setSettingsName(e.target.value)} value={settingsName} />
+                  </div>
                 </div>
               )}
               <Separator />
@@ -1416,42 +1442,28 @@ function Page() {
                 <div className="flex w-full items-center justify-between">
                   <Tooltip>
                     <TooltipTrigger asChild>
-                      <Button
-                        disabled={deleting || monitoringStatus === "running"}
-                        onClick={() => {
-                          if (!confirmDelete) {
-                            setConfirmDelete(true);
-                          } else {
-                            handleDelete();
-                          }
-                        }}
-                        size="sm"
-                        variant="destructive"
-                      >
-                        {deleting ? "Deleting…" : confirmDelete ? "Confirm?" : "Delete"}
-                      </Button>
+                      {/* A disabled button gets no pointer events, so the wrapper opens the tooltip. */}
+                      <span>
+                        <Button
+                          disabled={monitoringStatus === "running"}
+                          onClick={() => setConfirmDelete(true)}
+                          size="sm"
+                          variant="destructive"
+                        >
+                          Delete
+                        </Button>
+                      </span>
                     </TooltipTrigger>
-                    {(deleting || monitoringStatus === "running") && (
-                      <TooltipContent>
-                        {monitoringStatus === "running"
-                          ? "Stop the monitoring service before deleting this facility."
-                          : "Facility is being deleted."}
-                      </TooltipContent>
+                    {monitoringStatus === "running" && (
+                      <TooltipContent>Stop monitoring before you delete this facility.</TooltipContent>
                     )}
                   </Tooltip>
                   <div className="flex gap-2">
-                    <Button
-                      onClick={() => {
-                        setSettingsOpen(false);
-                        setConfirmDelete(false);
-                      }}
-                      size="sm"
-                      variant="outline"
-                    >
+                    <Button onClick={() => setSettingsOpen(false)} size="sm" variant="outline">
                       Cancel
                     </Button>
                     <Button disabled={!settingsName.trim() || isSaving} onClick={handleSettingsSave} size="sm">
-                      {isSaving ? "Saving…" : "Save"}
+                      {isSaving ? "Saving…" : "Save Changes"}
                     </Button>
                   </div>
                 </div>
@@ -1461,14 +1473,35 @@ function Page() {
         </div>
       </Menubar>
 
+      <ConfirmDialog
+        confirmLabel="Delete"
+        description={`This deletes "${facilityName}" with its layout, devices, events, and recordings for every member. It cannot be undone.`}
+        onConfirm={handleDelete}
+        onOpenChange={setConfirmDelete}
+        open={confirmDelete}
+        pendingLabel="Deleting…"
+        title="Delete This Facility?"
+      />
+      <ConfirmDialog
+        confirmLabel="Remove"
+        description={`${memberToRemove?.userName ?? "This person"} will no longer see this facility. You can add them again later.`}
+        onConfirm={async () => {
+          if (memberToRemove) await handleRemoveMember(memberToRemove.userId);
+        }}
+        onOpenChange={(open) => !open && setMemberToRemove(null)}
+        open={memberToRemove !== null}
+        pendingLabel="Removing…"
+        title="Remove This Member?"
+      />
+
       {/* ── Confirmation dialog: edit while monitoring is running ── */}
       <Dialog onOpenChange={setEditConfirmOpen} open={editConfirmOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Stop monitoring before editing?</DialogTitle>
+            <DialogTitle>Stop Monitoring to Edit?</DialogTitle>
             <DialogDescription>
-              This facility is currently {monitoringStatusLabel(monitoringStatus)}. You must stop the monitoring before
-              editing the facility layout and devices. Do you want to stop the monitoring and switch to edit mode?
+              Monitoring is {monitoringStatusLabel(monitoringStatus).toLowerCase()}. It must stop before you can edit
+              the layout and devices.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -1482,7 +1515,7 @@ function Page() {
                   Stopping…
                 </>
               ) : (
-                "Stop and edit"
+                "Stop and Edit"
               )}
             </Button>
           </DialogFooter>
@@ -1495,7 +1528,7 @@ function Page() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <AlertTriangleIcon className="size-5 text-amber-500" />
-              Replace existing layout?
+              Replace the Layout?
             </DialogTitle>
             <DialogDescription>
               The canvas already has {placedItems.length} item{placedItems.length !== 1 ? "s" : ""}. Importing will
@@ -1515,7 +1548,7 @@ function Page() {
             </Button>
             <Button onClick={handleConfirmImport} size="sm" variant="default">
               <FileJsonIcon className="mr-1.5 size-3.5" />
-              Replace and import
+              Replace and Import
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1531,7 +1564,7 @@ function Page() {
       />
 
       {/* ── Resizable Panels ── */}
-      <ResizablePanelGroup className="flex-1" orientation="horizontal">
+      <ResizablePanelGroup className="flex-1" orientation={isMobile ? "vertical" : "horizontal"}>
         {/* Left panel — logs (monitoring) / component palette (edit) */}
         <ResizablePanel defaultSize={22} minSize={8}>
           {editMode === "monitoring" ? (
@@ -1542,12 +1575,12 @@ function Page() {
               selection={monitoringSelection}
             />
           ) : (
-            <ComponentPalette />
+            <ComponentPalette onAddItem={addItemInMiddle} />
           )}
         </ResizablePanel>
 
         <ResizableHandle
-          className="w-1.5 transition-colors after:w-2 hover:bg-accent/50 data-[orientation=horizontal]:w-1.5"
+          className="w-1.5 transition-colors after:w-2 hover:bg-accent/50 aria-[orientation=horizontal]:h-1.5"
           withHandle
         />
 
@@ -1556,7 +1589,7 @@ function Page() {
           <div className="relative h-full w-full" ref={canvasAreaRef}>
             {isLoading ? (
               <div className="flex h-full w-full items-center justify-center bg-background">
-                <span className="text-xs text-muted-foreground/50">Loading facility…</span>
+                <span className="text-xs text-muted-foreground">Loading facility…</span>
               </div>
             ) : layoutView === "3d" ? (
               <Suspense
@@ -1609,10 +1642,12 @@ function Page() {
                     setSelectedItemId(id);
                   }
                 }}
+                onSelectItems={setSelectedItemIds}
                 onUpdateItem={updatePlacedItem}
                 placedItems={placedItems}
                 readOnly={editMode === "monitoring"}
                 selectedItemId={editMode === "monitoring" ? monitoringDeviceId : selectedItemId}
+                selectedItemIds={selectedItemIds}
               />
             )}
             {isImporting && (
@@ -1631,7 +1666,7 @@ function Page() {
         </ResizablePanel>
 
         <ResizableHandle
-          className="w-1.5 transition-colors after:w-2 hover:bg-accent/50 data-[orientation=horizontal]:w-1.5"
+          className="w-1.5 transition-colors after:w-2 hover:bg-accent/50 aria-[orientation=horizontal]:h-1.5"
           withHandle
         />
 
@@ -1658,6 +1693,6 @@ function Page() {
           )}
         </ResizablePanel>
       </ResizablePanelGroup>
-    </div>
+    </main>
   );
 }

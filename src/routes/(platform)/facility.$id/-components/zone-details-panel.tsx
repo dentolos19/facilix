@@ -2,14 +2,13 @@ import { useNavigate } from "@tanstack/react-router";
 import { ChevronRightIcon, CpuIcon, ExternalLinkIcon } from "lucide-react";
 
 import { ScrollArea } from "#/components/ui/scroll-area";
-
-import type { PlacedItem } from "../-helpers/types";
-import { getZoneTypeConfig } from "../-helpers/zone-types";
+import type { PlacedItem } from "#/routes/(platform)/facility.$id/-helpers/types";
+import { getZoneTypeConfig } from "#/routes/(platform)/facility.$id/-helpers/zone-types";
 
 function PropRow({ label, value, monospace }: { label: string; value: string; monospace?: boolean }) {
   return (
     <div className="flex items-start justify-between gap-2">
-      <dt className="shrink-0 text-[10px] text-muted-foreground/60">{label}</dt>
+      <dt className="shrink-0 text-[10px] text-muted-foreground">{label}</dt>
       <dd
         className={
           monospace
@@ -24,10 +23,10 @@ function PropRow({ label, value, monospace }: { label: string; value: string; mo
 }
 
 const STATUS_STYLES: Record<string, { badge: string; dot: string }> = {
-  online: { badge: "bg-green-500/10 text-green-600", dot: "bg-green-500" },
-  degraded: { badge: "bg-amber-500/10 text-amber-600", dot: "bg-amber-500" },
-  error: { badge: "bg-red-500/10 text-red-600", dot: "bg-red-500" },
-  offline: { badge: "bg-red-500/10 text-red-600", dot: "bg-red-500" },
+  online: { badge: "bg-green-500/10 text-green-700 dark:text-green-400", dot: "bg-green-500" },
+  degraded: { badge: "bg-amber-500/10 text-amber-700 dark:text-amber-400", dot: "bg-amber-500" },
+  error: { badge: "bg-red-500/10 text-red-700 dark:text-red-400", dot: "bg-red-500" },
+  offline: { badge: "bg-red-500/10 text-red-700 dark:text-red-400", dot: "bg-red-500" },
 };
 
 function DeviceRow({ device, onSelect }: { device: PlacedItem; onSelect: () => void }) {
@@ -48,7 +47,7 @@ function DeviceRow({ device, onSelect }: { device: PlacedItem; onSelect: () => v
       </div>
       <div className="min-w-0 flex-1">
         <p className="truncate text-[11px] font-medium text-foreground">{device.name || device.type}</p>
-        <p className="text-[10px] text-muted-foreground/60">{device.type}</p>
+        <p className="text-[10px] text-muted-foreground">{device.type}</p>
       </div>
       <span
         className={`inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[9px] font-medium uppercase ${statusStyle.badge}`}
@@ -56,7 +55,7 @@ function DeviceRow({ device, onSelect }: { device: PlacedItem; onSelect: () => v
         <span className={`size-1.5 rounded-full ${statusStyle.dot}`} />
         {device.status}
       </span>
-      <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground/50" />
+      <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground" />
     </button>
   );
 }
@@ -74,7 +73,7 @@ export function ZoneDetailsPanel({
 
   if (!selectedZone) {
     return (
-      <div className="flex h-full items-center justify-center px-6 text-center text-[11px] text-muted-foreground/50">
+      <div className="flex h-full items-center justify-center px-6 text-center text-[11px] text-muted-foreground">
         Select a zone on the map to view its details.
       </div>
     );
@@ -94,11 +93,11 @@ export function ZoneDetailsPanel({
           <div className="flex items-start justify-between">
             <div>
               <p className="text-xs font-medium text-foreground">{selectedZone.name}</p>
-              <p className="text-[11px] text-muted-foreground/70">{zoneTypeCfg.label}</p>
+              <p className="text-[11px] text-muted-foreground">{zoneTypeCfg.label}</p>
             </div>
             <button
               aria-label="View zone details"
-              className="flex size-6 items-center justify-center rounded text-muted-foreground/50 transition-colors hover:bg-muted/40 hover:text-foreground"
+              className="flex size-6 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground"
               onClick={() => navigate({ to: "/device/$id", params: { id: selectedZone.id } })}
             >
               <ExternalLinkIcon className="size-3.5" />
@@ -126,7 +125,7 @@ export function ZoneDetailsPanel({
           ) : (
             <div className="flex flex-col items-center gap-1.5 border border-dashed border-border bg-muted/10 px-3 py-5 text-center">
               <CpuIcon className="size-5 text-muted-foreground/30" />
-              <p className="text-[10px] text-muted-foreground/60">No devices assigned to this zone.</p>
+              <p className="text-[10px] text-muted-foreground">No devices assigned to this zone.</p>
             </div>
           )}
         </div>

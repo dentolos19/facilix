@@ -4,11 +4,11 @@ import { useTheme } from "next-themes";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Circle, Group, Layer, Path, Rect, Stage, Text, Transformer } from "react-konva";
 
-import { ITEM_DEFS, PLACEABLE_ITEMS } from "../-helpers/constants";
-import { useIsomorphicLayoutEffect, useResizeObserver } from "../-helpers/hooks";
-import type { CanvasEditorProps, PlacedItem, PlacedItemType } from "../-helpers/types";
-import { DEFAULT_ICON_SHAPES } from "../-helpers/types";
-import { darkenHex, getCanvasColors, hexToRgba, lightenHex } from "../-helpers/utils";
+import { ITEM_DEFS, PLACEABLE_ITEMS } from "#/routes/(platform)/facility.$id/-helpers/constants";
+import { useIsomorphicLayoutEffect, useResizeObserver } from "#/routes/(platform)/facility.$id/-helpers/hooks";
+import type { CanvasEditorProps, PlacedItem, PlacedItemType } from "#/routes/(platform)/facility.$id/-helpers/types";
+import { DEFAULT_ICON_SHAPES } from "#/routes/(platform)/facility.$id/-helpers/types";
+import { darkenHex, getCanvasColors, hexToRgba, lightenHex } from "#/routes/(platform)/facility.$id/-helpers/utils";
 
 function normRect(r: { x1: number; y1: number; x2: number; y2: number }) {
   return {
@@ -104,9 +104,11 @@ export function CanvasEditor({
   readOnly = false,
   placedItems,
   selectedItemId,
+  selectedItemIds,
   onAddItem,
   onUpdateItem,
   onSelectItem,
+  onSelectItems,
   onOpenDevice,
   onHoverItem,
   onHoverMove,
@@ -123,7 +125,6 @@ export function CanvasEditor({
   const [size, setSize] = useState({ width: 0, height: 0 });
   const { resolvedTheme } = useTheme();
 
-  const [selectedItemIds, setSelectedItemIds] = useState<Set<string>>(new Set());
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; itemId: string } | null>(null);
   const [isMarqueeing, setIsMarqueeing] = useState(false);
   const marqueeStartRef = useRef<{ x: number; y: number } | null>(null);
@@ -235,7 +236,7 @@ export function CanvasEditor({
     const dy = Math.abs(end.y - start.y);
 
     if (dx < 4 && dy < 4) {
-      setSelectedItemIds(new Set());
+      onSelectItems(new Set());
       onSelectItem(null);
       return;
     }
@@ -245,10 +246,10 @@ export function CanvasEditor({
 
     if (ids.length > 0) {
       const newSet = new Set(ids);
-      setSelectedItemIds(newSet);
+      onSelectItems(newSet);
       onSelectItem(ids[ids.length - 1]);
     } else {
-      setSelectedItemIds(new Set());
+      onSelectItems(new Set());
     }
   };
 
@@ -256,18 +257,18 @@ export function CanvasEditor({
     (item: PlacedItem, e: Konva.KonvaEventObject<MouseEvent> | Konva.KonvaEventObject<TouchEvent>) => {
       dismissContextMenu();
       if (e.evt && "shiftKey" in e.evt && e.evt.shiftKey) {
-        setSelectedItemIds((prev) => {
+        onSelectItems((prev) => {
           const next = new Set(prev);
           if (next.has(item.id)) next.delete(item.id);
           else next.add(item.id);
           return next;
         });
       } else {
-        setSelectedItemIds(new Set([item.id]));
+        onSelectItems(new Set([item.id]));
       }
       onSelectItem(item.id);
     },
-    [dismissContextMenu, onSelectItem],
+    [dismissContextMenu, onSelectItem, onSelectItems],
   );
 
   const handleItemContextMenu = useCallback(
@@ -282,13 +283,17 @@ export function CanvasEditor({
 
   const contextMenuItem = contextMenu ? placedItems.find((i) => i.id === contextMenu.itemId) : null;
 
-  const handleDeleteSelected = useCallback(() => {
-    const ids = Array.from(selectedItemIds);
-    if (ids.length === 0) return;
-    onDeleteItems?.(ids);
-    setSelectedItemIds(new Set());
+  // The menu acts on the item it was opened on, and on the whole selection when that item is part of it.
+  const menuDeleteIds = contextMenu
+    ? selectedItemIds.has(contextMenu.itemId)
+      ? [...selectedItemIds]
+      : [contextMenu.itemId]
+    : [];
+  const handleDeleteFromMenu = () => {
+    onDeleteItems?.(menuDeleteIds);
+    onSelectItems(new Set());
     dismissContextMenu();
-  }, [selectedItemIds, onDeleteItems, dismissContextMenu]);
+  };
 
   const handleMoveUp = useCallback(() => {
     if (contextMenu) {
@@ -327,13 +332,13 @@ export function CanvasEditor({
         const ids = Array.from(selectedItemIds);
         if (ids.length > 0) {
           onDeleteItems?.(ids);
-          setSelectedItemIds(new Set());
+          onSelectItems(new Set());
         }
       }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [selectedItemIds, readOnly, onDeleteItems]);
+  }, [selectedItemIds, readOnly, onDeleteItems, onSelectItems]);
 
   const handleMultiDragStart = useCallback(
     (item: PlacedItem) => {
@@ -383,31 +388,6 @@ export function CanvasEditor({
   );
 
   const handleDragEndWrapper = useCallback(
-    (item: PlacedItem, e: Konva.KonvaEventObject<DragEvent>) => {
-      const state = multiDragRef.current;
-      if (!state) {
-        onUpdateItem(item.id, { x: Math.round(e.target.x()), y: Math.round(e.target.y()) });
-        return;
-      }
-      const stage = stageRef.current;
-      if (!stage) return;
-      const pos = stage.getPointerPosition();
-      if (!pos) return;
-      const dx = pos.x - state.initialPointer.x;
-      const dy = pos.y - state.initialPointer.y;
-      state.initialPositions.forEach((start, id) => {
-        if (id === item.id) {
-          onUpdateItem(id, { x: Math.round(e.target.x()), y: Math.round(e.target.y()) });
-        } else {
-          onUpdateItem(id, { x: Math.round(start.x + dx), y: Math.round(start.y + dy) });
-        }
-      });
-      multiDragRef.current = null;
-    },
-    [onUpdateItem],
-  );
-
-  const handleZoneDragEnd = useCallback(
     (item: PlacedItem, e: Konva.KonvaEventObject<DragEvent>) => {
       const state = multiDragRef.current;
       if (!state) {
@@ -488,7 +468,6 @@ export function CanvasEditor({
                 onOpenDevice={onOpenDevice}
                 onSelectItem={(e) => handleItemClick(item, e)}
                 onUpdateItem={onUpdateItem}
-                onZoneDragEnd={(e) => handleZoneDragEnd(item, e)}
                 readOnly={readOnly}
               />
             ))}
@@ -550,12 +529,12 @@ export function CanvasEditor({
           <div className="-mx-0 h-px bg-border" />
           <div
             className="group/ctx-item flex cursor-default items-center gap-2 px-2 py-1.5 text-xs text-destructive select-none hover:bg-destructive/10 hover:text-destructive"
-            onClick={handleDeleteSelected}
+            onClick={handleDeleteFromMenu}
           >
             <Trash2Icon className="size-3.5" />
             Delete
-            {selectedItemIds.size > 1 && (
-              <span className="ml-auto text-[10px] text-muted-foreground">{selectedItemIds.size}</span>
+            {menuDeleteIds.length > 1 && (
+              <span className="ml-auto text-[10px] text-muted-foreground">{menuDeleteIds.length}</span>
             )}
           </div>
         </div>
@@ -577,7 +556,6 @@ function PlacedShape({
   onDragStart,
   onDragMove,
   onDragEnd,
-  onZoneDragEnd,
   onHoverItem,
   onHoverMove,
 }: {
@@ -592,7 +570,6 @@ function PlacedShape({
   onDragStart?: () => void;
   onDragMove?: () => void;
   onDragEnd?: (e: Konva.KonvaEventObject<DragEvent>) => void;
-  onZoneDragEnd?: (e: Konva.KonvaEventObject<DragEvent>) => void;
   onHoverItem?: (id: string | null) => void;
   onHoverMove?: (x: number, y: number) => void;
 }) {
@@ -622,14 +599,6 @@ function PlacedShape({
       onDragEnd?.(e);
     },
     [onDragEnd],
-  );
-
-  const handleZoneDragEndInner = useCallback(
-    (e: Konva.KonvaEventObject<DragEvent>) => {
-      setDragging(false);
-      onZoneDragEnd?.(e);
-    },
-    [onZoneDragEnd],
   );
 
   useIsomorphicLayoutEffect(() => {
@@ -669,7 +638,7 @@ function PlacedShape({
             name={`placed-${item.id}`}
             onClick={onSelectItem}
             onContextMenu={onContextMenu}
-            onDragEnd={readOnly ? undefined : handleZoneDragEndInner}
+            onDragEnd={readOnly ? undefined : handleDragEnd}
             onDragMove={readOnly ? undefined : handleDragMove}
             onDragStart={readOnly ? undefined : handleDragStart}
             onMouseEnter={() => onHoverItem?.(item.id)}

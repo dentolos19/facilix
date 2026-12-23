@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useRef } from "react";
 
-import { getFacilityHoverDetails } from "../-helpers/hover-details";
-import type { PlacedItem } from "../-helpers/types";
+import { getFacilityHoverDetails } from "#/routes/(platform)/facility.$id/-helpers/hover-details";
+import type { PlacedItem } from "#/routes/(platform)/facility.$id/-helpers/types";
 
 interface FacilityHoverCardProps {
   item: PlacedItem | null;
@@ -72,12 +72,12 @@ export function FacilityHoverCard({ item, x, y, containerRef }: FacilityHoverCar
       <div className="flex flex-col gap-1">
         <div className="flex items-center justify-between gap-2">
           <span className="truncate text-xs font-medium text-foreground">{details.name}</span>
-          <span className="shrink-0 text-[10px] text-muted-foreground/70">{details.subtitle}</span>
+          <span className="shrink-0 text-[10px] text-muted-foreground">{details.subtitle}</span>
         </div>
         <div className="flex flex-col gap-0.5">
           {details.rows.map((row) => (
             <div className="flex items-center justify-between gap-2" key={row.label}>
-              <span className="shrink-0 text-[10px] text-muted-foreground/60">{row.label}</span>
+              <span className="shrink-0 text-[10px] text-muted-foreground">{row.label}</span>
               <span className="truncate text-right text-[10px] text-foreground/70">{row.value}</span>
             </div>
           ))}
