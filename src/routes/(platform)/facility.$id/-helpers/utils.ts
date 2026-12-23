@@ -1,3 +1,5 @@
+import type { StatusTone } from "#/components/status-indicator";
+
 /** Convert a hex color to an rgba string with the given alpha. */
 export function hexToRgba(hex: string, alpha: number): string {
   const h = hex.replace("#", "");
@@ -25,15 +27,19 @@ export function lightenHex(hex: string, amount: number): string {
   return `#${r.toString(16).padStart(2, "0")}${g.toString(16).padStart(2, "0")}${b.toString(16).padStart(2, "0")}`;
 }
 
-/**
- * Read the current theme CSS variable values from <html>.
- * These update reactively when next-themes toggles the .dark class.
- */
-export function getCanvasColors() {
+/** Theme colors as the canvas needs them, because it cannot read CSS variables. */
+export type CanvasColors = Record<"background" | "foreground" | StatusTone, string>;
+
+export function getCanvasColors(): CanvasColors {
   const style = getComputedStyle(document.documentElement);
+  const read = (name: string) => style.getPropertyValue(name).trim();
   return {
-    background: style.getPropertyValue("--background").trim(),
-    border: style.getPropertyValue("--border").trim(),
-    mutedForeground: style.getPropertyValue("--muted-foreground").trim(),
+    background: read("--background"),
+    critical: read("--destructive"),
+    foreground: read("--foreground"),
+    info: read("--info"),
+    neutral: read("--muted-foreground"),
+    ok: read("--ok"),
+    warning: read("--warning"),
   };
 }

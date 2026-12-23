@@ -1,14 +1,41 @@
 import type Konva from "konva";
-import { ArrowDownIcon, ArrowDownToLineIcon, ArrowUpIcon, ArrowUpToLineIcon, Trash2Icon } from "lucide-react";
+import {
+  ArrowDownIcon,
+  ArrowDownToLineIcon,
+  ArrowUpIcon,
+  ArrowUpToLineIcon,
+  MaximizeIcon,
+  MinusIcon,
+  PlusIcon,
+  Trash2Icon,
+} from "lucide-react";
 import { useTheme } from "next-themes";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { Circle, Group, Layer, Path, Rect, Stage, Text, Transformer } from "react-konva";
 
+import { deviceStatusStyle, type StatusTone } from "#/components/status-indicator";
+import { Button } from "#/components/ui/button";
+import { formatCount } from "#/lib/format";
+import { isMonitored } from "#/lib/monitoring/health";
+import { cn } from "#/lib/utils";
 import { ITEM_DEFS, PLACEABLE_ITEMS } from "#/routes/(platform)/facility.$id/-helpers/constants";
 import { useIsomorphicLayoutEffect, useResizeObserver } from "#/routes/(platform)/facility.$id/-helpers/hooks";
+import { DEVICE_NAME_WIDTH, visibleNames, ZONE_NAME_GAP } from "#/routes/(platform)/facility.$id/-helpers/map-names";
 import type { CanvasEditorProps, PlacedItem, PlacedItemType } from "#/routes/(platform)/facility.$id/-helpers/types";
 import { DEFAULT_ICON_SHAPES } from "#/routes/(platform)/facility.$id/-helpers/types";
-import { darkenHex, getCanvasColors, hexToRgba, lightenHex } from "#/routes/(platform)/facility.$id/-helpers/utils";
+import {
+  type CanvasColors,
+  darkenHex,
+  getCanvasColors,
+  hexToRgba,
+  lightenHex,
+} from "#/routes/(platform)/facility.$id/-helpers/utils";
+import {
+  fitViewport,
+  toMapPoint,
+  type Viewport,
+  zoomViewport,
+} from "#/routes/(platform)/facility.$id/-helpers/viewport";
 
 function normRect(r: { x1: number; y1: number; x2: number; y2: number }) {
   return {
@@ -77,7 +104,7 @@ function CanvasItemIcon({ name }: { name: CanvasIconName }) {
   const scale = 0.72;
 
   return (
-    <Group x={-12 * scale} y={-12 * scale} scaleX={scale} scaleY={scale}>
+    <Group listening={false} scaleX={scale} scaleY={scale} x={-12 * scale} y={-12 * scale}>
       {CANVAS_ICON_PATHS[name].map((data, index) => (
         <Path
           data={data}
@@ -94,739 +121,731 @@ function CanvasItemIcon({ name }: { name: CanvasIconName }) {
   );
 }
 
-type MultiDragState = {
-  initialPointer: { x: number; y: number };
-  initialPositions: Map<string, { x: number; y: number }>;
-};
+const FONT = "Geist Variable, sans-serif";
+const ZOOM_STEP = 1.3;
+/** Markers keep a readable size on screen whatever the zoom. */
+const MIN_MARKER_SCALE = 0.75;
+const MAX_MARKER_SCALE = 1.2;
+const MARKER_RADIUS = 18;
 
-/** Canvas that accepts drag-and-drop from the component palette. */
+const STATUS_GLYPH: Partial<Record<StatusTone, string>> = { critical: "×", neutral: "?", warning: "!" };
+
+const LAYER_ACTIONS = [
+  { icon: ArrowUpIcon, id: "up", label: "Move Up" },
+  { icon: ArrowDownIcon, id: "down", label: "Move Down" },
+  { icon: ArrowUpToLineIcon, id: "front", label: "Bring to Front" },
+  { icon: ArrowDownToLineIcon, id: "back", label: "Send to Back" },
+] as const;
+
+function markerScaleAt(scale: number): number {
+  return Math.min(MAX_MARKER_SCALE, Math.max(MIN_MARKER_SCALE, scale));
+}
+
+/** How far below its marker's middle a name starts, clear of the rings around the marker. */
+function nameTop(hasRing: boolean, needsAttention: boolean): number {
+  return MARKER_RADIUS + (hasRing ? 14 : needsAttention ? 9 : 5);
+}
+
+function toneNeedsAttention(tone: StatusTone | null): tone is "critical" | "warning" {
+  return tone === "critical" || tone === "warning";
+}
+
+type Point = { x: number; y: number };
+
+function mapLabel(items: PlacedItem[], readOnly: boolean): string {
+  const zones = items.filter((item) => item.type === "Zone").length;
+  const summary = `Facility map with ${formatCount(items.length - zones, "device")} in ${formatCount(zones, "zone")}.`;
+  return `${summary} The ${readOnly ? "Devices" : "Components"} list has the same items for keyboards and screen readers.`;
+}
+
+/** The facility map. Shows where devices are and how they are doing, and lays them out in Edit mode. */
 export function CanvasEditor({
+  ref,
   readOnly = false,
   placedItems,
   selectedItemId,
   selectedItemIds,
+  statuses,
   onAddItem,
   onUpdateItem,
+  onMoveItems,
   onSelectItem,
   onSelectItems,
   onOpenDevice,
   onHoverItem,
   onHoverMove,
-  onMoveUp,
-  onMoveDown,
-  onMoveToFront,
-  onMoveToBack,
+  onReorderItem,
   onDeleteItems,
 }: CanvasEditorProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<Konva.Stage>(null);
   const marqueeRef = useRef<Konva.Rect>(null);
-  const multiDragRef = useRef<MultiDragState | null>(null);
-  const [size, setSize] = useState({ width: 0, height: 0 });
+  const marqueeStartRef = useRef<Point | null>(null);
+  const dragStartRef = useRef<Map<string, Point> | null>(null);
+  const pinchRef = useRef<{ center: Point; distance: number } | null>(null);
+  const [size, setSize] = useState({ height: 0, width: 0 });
+  const [viewport, setViewport] = useState<Viewport>({ scale: 1, x: 0, y: 0 });
+  /** True until the viewer moves the map, so the map keeps fitting while its panel changes size. */
+  const [isFitted, setIsFitted] = useState(true);
+  const [colors, setColors] = useState<CanvasColors>(getCanvasColors);
+  const [contextMenu, setContextMenu] = useState<(Point & { itemId: string }) | null>(null);
   const { resolvedTheme } = useTheme();
 
-  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; itemId: string } | null>(null);
-  const [isMarqueeing, setIsMarqueeing] = useState(false);
-  const marqueeStartRef = useRef<{ x: number; y: number } | null>(null);
-
   useResizeObserver(containerRef, (entry) => {
-    setSize({
-      width: entry.contentBoxSize?.[0]?.inlineSize ?? entry.contentRect.width,
-      height: entry.contentBoxSize?.[0]?.blockSize ?? entry.contentRect.height,
-    });
+    const next = { height: entry.contentRect.height, width: entry.contentRect.width };
+    setSize(next);
+    if (isFitted && next.width > 0 && next.height > 0) setViewport(fitViewport(placedItems, next));
   });
 
-  const colors = useMemo(
-    () => getCanvasColors(),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [resolvedTheme],
-  );
-
-  const dismissContextMenu = useCallback(() => setContextMenu(null), []);
-
+  // The theme class lands on <html> after this component renders.
   useEffect(() => {
-    if (!contextMenu) return;
-    const controller = new AbortController();
-    window.addEventListener("click", dismissContextMenu, { signal: controller.signal });
-    window.addEventListener(
-      "keydown",
-      (e) => {
-        if (e.key === "Escape") dismissContextMenu();
+    const frame = requestAnimationFrame(() => setColors(getCanvasColors()));
+    return () => cancelAnimationFrame(frame);
+  }, [resolvedTheme]);
+
+  const moveViewport = useCallback((next: Viewport | ((current: Viewport) => Viewport)) => {
+    setIsFitted(false);
+    setViewport(next);
+  }, []);
+
+  const fit = useCallback(() => {
+    setIsFitted(true);
+    setViewport(fitViewport(placedItems, size));
+  }, [placedItems, size]);
+
+  const zoomBy = (factor: number) =>
+    moveViewport((current) => zoomViewport(current, factor, { x: size.width / 2, y: size.height / 2 }));
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      fit: (items) => {
+        setIsFitted(true);
+        setViewport(fitViewport(items, size));
       },
-      { signal: controller.signal },
-    );
-    return () => controller.abort();
-  }, [contextMenu, dismissContextMenu]);
+      getCenter: () => toMapPoint(viewport, { x: size.width / 2, y: size.height / 2 }),
+    }),
+    [size, viewport],
+  );
 
-  const handleDragOver = (e: React.DragEvent) => {
-    if (readOnly) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "copy";
-  };
+  // React listens to wheel events passively, and a passive listener cannot keep the page from zooming.
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const handleWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const rect = container.getBoundingClientRect();
+      moveViewport((current) =>
+        event.ctrlKey || event.metaKey
+          ? zoomViewport(current, Math.exp(-event.deltaY / 200), {
+              x: event.clientX - rect.left,
+              y: event.clientY - rect.top,
+            })
+          : { ...current, x: current.x - event.deltaX, y: current.y - event.deltaY },
+      );
+    };
+    container.addEventListener("wheel", handleWheel, { passive: false });
+    return () => container.removeEventListener("wheel", handleWheel);
+  }, [moveViewport]);
 
-  const handleDrop = (e: React.DragEvent) => {
-    if (readOnly) return;
-    e.preventDefault();
-    const type = e.dataTransfer.getData("text/plain") as PlacedItemType;
-    if (!PLACEABLE_ITEMS.some((item) => item.label === type)) return;
-
-    const stage = stageRef.current;
-    if (!stage) return;
-
-    const stageRect = stage.container().getBoundingClientRect();
-    const x = Math.round((e.clientX - stageRect.left) * (stage.width() / stageRect.width));
-    const y = Math.round((e.clientY - stageRect.top) * (stage.height() / stageRect.height));
-
-    onAddItem(type, x - ITEM_DEFS[type].width / 2, y - ITEM_DEFS[type].height / 2);
-  };
-
-  const handleBackgroundMouseDown = () => {
-    dismissContextMenu();
-    if (readOnly) {
-      onSelectItem(null);
-      return;
-    }
-    const pos = stageRef.current?.getPointerPosition();
-    if (!pos) return;
-    marqueeStartRef.current = { x: pos.x, y: pos.y };
-
-    if (marqueeRef.current) {
-      marqueeRef.current.visible(true);
-      marqueeRef.current.x(pos.x);
-      marqueeRef.current.y(pos.y);
-      marqueeRef.current.width(0);
-      marqueeRef.current.height(0);
-      marqueeRef.current.getLayer()?.batchDraw();
-    }
-    setIsMarqueeing(true);
-  };
-
-  const handleBackgroundMouseMove = () => {
-    if (!isMarqueeing) return;
-    const pos = stageRef.current?.getPointerPosition();
-    if (!pos || !marqueeStartRef.current || !marqueeRef.current) return;
-    const start = marqueeStartRef.current;
-    const x = Math.min(pos.x, start.x);
-    const y = Math.min(pos.y, start.y);
-    const w = Math.abs(pos.x - start.x);
-    const h = Math.abs(pos.y - start.y);
-    marqueeRef.current.x(x);
-    marqueeRef.current.y(y);
-    marqueeRef.current.width(w);
-    marqueeRef.current.height(h);
-    marqueeRef.current.getLayer()?.batchDraw();
-  };
-
-  const handleBackgroundMouseUp = () => {
-    if (!isMarqueeing) return;
-    setIsMarqueeing(false);
-
-    if (marqueeRef.current) {
-      marqueeRef.current.visible(false);
-      marqueeRef.current.getLayer()?.batchDraw();
-    }
-
-    const start = marqueeStartRef.current;
-    const end = stageRef.current?.getPointerPosition();
+  const hideMarquee = () => {
     marqueeStartRef.current = null;
+    marqueeRef.current?.visible(false);
+  };
 
+  const readPinch = (event: React.TouchEvent) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const [a, b] = [event.touches[0], event.touches[1]];
+    return {
+      center: { x: (a.clientX + b.clientX) / 2 - rect.left, y: (a.clientY + b.clientY) / 2 - rect.top },
+      distance: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
+    };
+  };
+
+  const handleTouchStart = (event: React.TouchEvent) => {
+    if (event.touches.length !== 2) return;
+    hideMarquee();
+    stageRef.current?.stopDrag();
+    pinchRef.current = readPinch(event);
+  };
+
+  const handleTouchMove = (event: React.TouchEvent) => {
+    const previous = pinchRef.current;
+    if (!previous || event.touches.length !== 2) return;
+    const next = readPinch(event);
+    pinchRef.current = next;
+    moveViewport((current) => {
+      const zoomed = zoomViewport(current, next.distance / Math.max(1, previous.distance), previous.center);
+      return {
+        ...zoomed,
+        x: zoomed.x + next.center.x - previous.center.x,
+        y: zoomed.y + next.center.y - previous.center.y,
+      };
+    });
+  };
+
+  const handleTouchEnd = (event: React.TouchEvent) => {
+    if (event.touches.length < 2) pinchRef.current = null;
+  };
+
+  const handleDrop = (event: React.DragEvent) => {
+    if (readOnly) return;
+    event.preventDefault();
+    const type = event.dataTransfer.getData("text/plain") as PlacedItemType;
+    if (!PLACEABLE_ITEMS.some((item) => item.label === type)) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const point = toMapPoint(viewport, { x: event.clientX - rect.left, y: event.clientY - rect.top });
+    onAddItem(type, point);
+  };
+
+  const isBackground = (event: Konva.KonvaEventObject<Event>) => event.target === event.target.getStage();
+
+  const handleStageDown = (event: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => {
+    setContextMenu(null);
+    if (readOnly || !isBackground(event) || pinchRef.current) return;
+    const point = stageRef.current?.getRelativePointerPosition();
+    if (!point) return;
+    marqueeStartRef.current = point;
+    marqueeRef.current?.setAttrs({ height: 0, visible: true, width: 0, x: point.x, y: point.y });
+  };
+
+  const handleStageMove = () => {
+    const start = marqueeStartRef.current;
+    const point = stageRef.current?.getRelativePointerPosition();
+    if (!start || !point) return;
+    marqueeRef.current?.setAttrs(normRect({ x1: start.x, x2: point.x, y1: start.y, y2: point.y }));
+  };
+
+  const handleStageUp = () => {
+    const start = marqueeStartRef.current;
+    const end = stageRef.current?.getRelativePointerPosition();
+    hideMarquee();
     if (!start || !end) return;
+    const rect = normRect({ x1: start.x, x2: end.x, y1: start.y, y2: end.y });
+    const isClick = rect.width * viewport.scale < 4 && rect.height * viewport.scale < 4;
+    const ids = isClick ? [] : placedItems.filter((item) => hitTest(item, rect)).map((item) => item.id);
+    onSelectItems(new Set(ids));
+    if (isClick || ids.length > 0) onSelectItem(ids.at(-1) ?? null);
+  };
 
-    const dx = Math.abs(end.x - start.x);
-    const dy = Math.abs(end.y - start.y);
-
-    if (dx < 4 && dy < 4) {
-      onSelectItems(new Set());
-      onSelectItem(null);
-      return;
-    }
-
-    const r = normRect({ x1: start.x, y1: start.y, x2: end.x, y2: end.y });
-    const ids = placedItems.filter((item) => hitTest(item, r)).map((i) => i.id);
-
-    if (ids.length > 0) {
-      const newSet = new Set(ids);
-      onSelectItems(newSet);
-      onSelectItem(ids[ids.length - 1]);
+  const handleItemClick = (item: PlacedItem, event: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => {
+    setContextMenu(null);
+    if (!readOnly && "shiftKey" in event.evt && event.evt.shiftKey) {
+      onSelectItems((previous) => {
+        const next = new Set(previous);
+        if (!next.delete(item.id)) next.add(item.id);
+        return next;
+      });
     } else {
-      onSelectItems(new Set());
+      onSelectItems(new Set([item.id]));
     }
+    onSelectItem(item.id);
   };
 
-  const handleItemClick = useCallback(
-    (item: PlacedItem, e: Konva.KonvaEventObject<MouseEvent> | Konva.KonvaEventObject<TouchEvent>) => {
-      dismissContextMenu();
-      if (e.evt && "shiftKey" in e.evt && e.evt.shiftKey) {
-        onSelectItems((prev) => {
-          const next = new Set(prev);
-          if (next.has(item.id)) next.delete(item.id);
-          else next.add(item.id);
-          return next;
-        });
-      } else {
-        onSelectItems(new Set([item.id]));
-      }
-      onSelectItem(item.id);
-    },
-    [dismissContextMenu, onSelectItem, onSelectItems],
-  );
-
-  const handleItemContextMenu = useCallback(
-    (e: Konva.KonvaEventObject<PointerEvent>, item: PlacedItem) => {
-      if (readOnly) return;
-      e.evt.preventDefault();
-      dismissContextMenu();
-      setContextMenu({ x: e.evt.clientX, y: e.evt.clientY, itemId: item.id });
-    },
-    [readOnly, dismissContextMenu],
-  );
-
-  const contextMenuItem = contextMenu ? placedItems.find((i) => i.id === contextMenu.itemId) : null;
-
-  // The menu acts on the item it was opened on, and on the whole selection when that item is part of it.
-  const menuDeleteIds = contextMenu
-    ? selectedItemIds.has(contextMenu.itemId)
-      ? [...selectedItemIds]
-      : [contextMenu.itemId]
-    : [];
-  const handleDeleteFromMenu = () => {
-    onDeleteItems?.(menuDeleteIds);
-    onSelectItems(new Set());
-    dismissContextMenu();
+  const handleItemContextMenu = (item: PlacedItem, event: Konva.KonvaEventObject<PointerEvent>) => {
+    event.evt.preventDefault();
+    if (!readOnly) setContextMenu({ itemId: item.id, x: event.evt.clientX, y: event.evt.clientY });
   };
-
-  const handleMoveUp = useCallback(() => {
-    if (contextMenu) {
-      onMoveUp?.(contextMenu.itemId);
-      dismissContextMenu();
-    }
-  }, [contextMenu, onMoveUp, dismissContextMenu]);
-
-  const handleMoveDown = useCallback(() => {
-    if (contextMenu) {
-      onMoveDown?.(contextMenu.itemId);
-      dismissContextMenu();
-    }
-  }, [contextMenu, onMoveDown, dismissContextMenu]);
-
-  const handleMoveToFront = useCallback(() => {
-    if (contextMenu) {
-      onMoveToFront?.(contextMenu.itemId);
-      dismissContextMenu();
-    }
-  }, [contextMenu, onMoveToFront, dismissContextMenu]);
-
-  const handleMoveToBack = useCallback(() => {
-    if (contextMenu) {
-      onMoveToBack?.(contextMenu.itemId);
-      dismissContextMenu();
-    }
-  }, [contextMenu, onMoveToBack, dismissContextMenu]);
 
   useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if (readOnly) return;
-      const tag = (e.target as HTMLElement).tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-      if (e.key === "Delete" || e.key === "Backspace") {
-        const ids = Array.from(selectedItemIds);
-        if (ids.length > 0) {
-          onDeleteItems?.(ids);
-          onSelectItems(new Set());
-        }
-      }
+    if (readOnly) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Delete" && event.key !== "Backspace") return;
+      const target = event.target as HTMLElement;
+      if (target.isContentEditable || target.closest("input, textarea, select, [role=dialog], [role=menu]")) return;
+      if (selectedItemIds.size === 0) return;
+      onDeleteItems([...selectedItemIds]);
+      onSelectItems(new Set());
     };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
   }, [selectedItemIds, readOnly, onDeleteItems, onSelectItems]);
 
-  const handleMultiDragStart = useCallback(
-    (item: PlacedItem) => {
-      if (selectedItemIds.size <= 1 || !selectedItemIds.has(item.id)) {
-        multiDragRef.current = null;
-        return;
-      }
-      const stage = stageRef.current;
-      if (!stage) return;
-      const pos = stage.getPointerPosition();
-      if (!pos) return;
-      multiDragRef.current = {
-        initialPointer: pos,
-        initialPositions: new Map(
-          placedItems.filter((i) => selectedItemIds.has(i.id)).map((i) => [i.id, { x: i.x, y: i.y }]),
-        ),
-      };
-    },
-    [selectedItemIds, placedItems],
-  );
+  const handleItemDragStart = (item: PlacedItem) => {
+    const ids = selectedItemIds.has(item.id) ? selectedItemIds : new Set([item.id]);
+    dragStartRef.current = new Map(placedItems.filter(({ id }) => ids.has(id)).map(({ id, x, y }) => [id, { x, y }]));
+  };
 
-  const handleMultiDragMove = useCallback(
-    (item: PlacedItem) => {
-      const state = multiDragRef.current;
-      if (!state) return;
-      const stage = stageRef.current;
-      if (!stage) return;
-      const pos = stage.getPointerPosition();
-      if (!pos) return;
-      const dx = pos.x - state.initialPointer.x;
-      const dy = pos.y - state.initialPointer.y;
-      const layer = stage.getLayers()[0];
-      if (!layer) return;
-      selectedItemIds.forEach((id) => {
-        if (id === item.id) return;
-        const start = state.initialPositions.get(id);
-        if (!start) return;
-        const group = layer.findOne(`.placed-${id}`);
-        if (group) {
-          group.x(start.x + dx);
-          group.y(start.y + dy);
-        }
-      });
-      layer.batchDraw();
-    },
-    [selectedItemIds],
-  );
+  /** Where each dragged item is now. They all move as far as the one under the pointer. */
+  const draggedPositions = (item: PlacedItem, node: Konva.Node): Map<string, Point> => {
+    const starts = dragStartRef.current;
+    const start = starts?.get(item.id);
+    if (!starts || !start) return new Map();
+    const dx = node.x() - start.x;
+    const dy = node.y() - start.y;
+    return new Map([...starts].map(([id, { x, y }]) => [id, { x: x + dx, y: y + dy }]));
+  };
 
-  const handleDragEndWrapper = useCallback(
-    (item: PlacedItem, e: Konva.KonvaEventObject<DragEvent>) => {
-      const state = multiDragRef.current;
-      if (!state) {
-        onUpdateItem(item.id, { x: Math.round(e.target.x()), y: Math.round(e.target.y()) });
-        return;
-      }
-      const stage = stageRef.current;
-      if (!stage) return;
-      const pos = stage.getPointerPosition();
-      if (!pos) return;
-      const dx = pos.x - state.initialPointer.x;
-      const dy = pos.y - state.initialPointer.y;
-      state.initialPositions.forEach((start, id) => {
-        if (id === item.id) {
-          onUpdateItem(id, { x: Math.round(e.target.x()), y: Math.round(e.target.y()) });
-        } else {
-          onUpdateItem(id, { x: Math.round(start.x + dx), y: Math.round(start.y + dy) });
-        }
-      });
-      multiDragRef.current = null;
-    },
-    [onUpdateItem],
+  const handleItemDragMove = (item: PlacedItem, node: Konva.Node) => {
+    for (const [id, position] of draggedPositions(item, node)) {
+      if (id !== item.id) node.getLayer()?.findOne(`.placed-${id}`)?.position(position);
+    }
+  };
+
+  const handleItemDragEnd = (item: PlacedItem, node: Konva.Node) => {
+    const positions = draggedPositions(item, node);
+    dragStartRef.current = null;
+    onMoveItems(new Map([...positions].map(([id, { x, y }]) => [id, { x: Math.round(x), y: Math.round(y) }])));
+  };
+
+  const namedIds = visibleNames(
+    placedItems.filter((item) => item.type === "Zone"),
+    placedItems
+      .filter((item) => item.type !== "Zone")
+      .map((item) => {
+        const isSelected = item.id === selectedItemId || selectedItemIds.has(item.id);
+        const status = statuses?.[item.id];
+        const needsAttention = toneNeedsAttention(status ? deviceStatusStyle(status).tone : null);
+        return {
+          item,
+          priority: isSelected ? 2 : needsAttention ? 1 : 0,
+          top: nameTop(isSelected, needsAttention) * markerScaleAt(viewport.scale),
+        };
+      }),
+    viewport.scale,
+    MARKER_RADIUS * markerScaleAt(viewport.scale),
   );
+  const contextMenuItem = placedItems.find((item) => item.id === contextMenu?.itemId);
+  // The menu acts on the item it was opened on, and on the whole selection when that item is part of it.
+  const menuDeleteIds = contextMenuItem
+    ? selectedItemIds.has(contextMenuItem.id)
+      ? [...selectedItemIds]
+      : [contextMenuItem.id]
+    : [];
 
   return (
-    <div className="relative h-full w-full" onDragOver={handleDragOver} onDrop={handleDrop} ref={containerRef}>
+    <div
+      aria-label={mapLabel(placedItems, readOnly)}
+      className="relative size-full touch-none overflow-hidden bg-background"
+      onDragOver={(event) => {
+        if (readOnly) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
+      }}
+      onDrop={handleDrop}
+      onTouchCancel={handleTouchEnd}
+      onTouchEnd={handleTouchEnd}
+      onTouchMove={handleTouchMove}
+      onTouchStart={handleTouchStart}
+      ref={containerRef}
+      role="group"
+    >
       {size.width > 0 && size.height > 0 && (
         <Stage
+          className={cn("size-full", readOnly && "cursor-grab active:cursor-grabbing")}
+          draggable={readOnly}
           height={size.height}
-          onMouseMove={handleBackgroundMouseMove}
-          onMouseUp={handleBackgroundMouseUp}
-          onTouchMove={handleBackgroundMouseMove}
-          onTouchEnd={handleBackgroundMouseUp}
+          onClick={(event) => readOnly && isBackground(event) && onSelectItem(null)}
+          onDragEnd={(event) => {
+            if (!isBackground(event)) return;
+            const { x, y } = event.target.position();
+            moveViewport((current) => ({ ...current, x, y }));
+          }}
+          onMouseDown={handleStageDown}
+          onMouseMove={handleStageMove}
+          onMouseUp={handleStageUp}
+          onTap={(event) => readOnly && isBackground(event) && onSelectItem(null)}
+          onTouchEnd={handleStageUp}
+          onTouchMove={handleStageMove}
+          onTouchStart={handleStageDown}
           ref={stageRef}
+          scaleX={viewport.scale}
+          scaleY={viewport.scale}
           width={size.width}
+          x={viewport.x}
+          y={viewport.y}
         >
           <Layer>
-            <Rect
-              fill={colors.background}
-              height={size.height}
-              onMouseDown={handleBackgroundMouseDown}
-              onTouchStart={handleBackgroundMouseDown}
-              width={size.width}
-              x={0}
-              y={0}
-            />
-            <Rect
-              height={size.height}
-              listening={false}
-              stroke={colors.border}
-              strokeWidth={1}
-              width={size.width}
-              x={0}
-              y={0}
-            />
-            {placedItems.length === 0 && (
-              <Text
-                fill={colors.mutedForeground}
-                fontFamily="Geist Variable, sans-serif"
-                fontSize={14}
-                text="Drag components from the palette to place them"
-                x={size.width / 2 - 155}
-                y={size.height / 2 - 10}
-              />
-            )}
-            {placedItems.map((item) => (
-              <PlacedShape
-                isMultiSelected={selectedItemIds.has(item.id)}
-                isSelected={item.id === selectedItemId}
-                item={item}
-                key={item.id}
-                onContextMenu={(e) => handleItemContextMenu(e, item)}
-                onDragEnd={(e) => handleDragEndWrapper(item, e)}
-                onDragMove={() => handleMultiDragMove(item)}
-                onDragStart={() => handleMultiDragStart(item)}
-                onHoverItem={onHoverItem}
-                onHoverMove={onHoverMove}
-                onOpenDevice={onOpenDevice}
-                onSelectItem={(e) => handleItemClick(item, e)}
-                onUpdateItem={onUpdateItem}
-                readOnly={readOnly}
-              />
-            ))}
+            {placedItems.map((item) => {
+              const shapeProps = {
+                colors,
+                isMultiSelected: selectedItemIds.has(item.id),
+                isSelected: item.id === selectedItemId,
+                item,
+                onClick: (event: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => handleItemClick(item, event),
+                onContextMenu: (event: Konva.KonvaEventObject<PointerEvent>) => handleItemContextMenu(item, event),
+                onDragEnd: (event: Konva.KonvaEventObject<DragEvent>) => handleItemDragEnd(item, event.target),
+                onDragMove: (event: Konva.KonvaEventObject<DragEvent>) => handleItemDragMove(item, event.target),
+                onDragStart: () => handleItemDragStart(item),
+                onHover: (event: Konva.KonvaEventObject<MouseEvent> | null) => {
+                  onHoverItem(event ? item.id : null);
+                  if (event) onHoverMove(event.evt.clientX, event.evt.clientY);
+                },
+                readOnly,
+                scale: viewport.scale,
+              };
+              return item.type === "Zone" ? (
+                <ZoneShape {...shapeProps} key={item.id} onUpdateItem={onUpdateItem} />
+              ) : (
+                <DeviceShape
+                  {...shapeProps}
+                  isNamed={namedIds.has(item.id)}
+                  key={item.id}
+                  onOpenDevice={onOpenDevice}
+                  status={isMonitored(item.type) ? statuses?.[item.id] : undefined}
+                />
+              );
+            })}
           </Layer>
-          {/* Marquee overlay layer — kept separate so batchDraw() only redraws this layer during selection drag, not the items layer. */}
-          <Layer>
+          {/* A layer of its own, so drawing the selection box does not redraw every item. */}
+          <Layer listening={false}>
             <Rect
               dash={[4, 4]}
               fill="rgba(59, 130, 246, 0.08)"
-              listening={false}
               ref={marqueeRef}
-              stroke="rgba(59, 130, 246, 0.5)"
+              stroke="rgba(59, 130, 246, 0.8)"
+              strokeScaleEnabled={false}
               strokeWidth={1}
               visible={false}
             />
           </Layer>
         </Stage>
       )}
-      {contextMenu && (
-        <div
-          className="z-50 min-w-40 rounded-none border bg-popover text-popover-foreground shadow-md ring-1 ring-foreground/10"
-          onClick={(e) => e.stopPropagation()}
-          style={{ position: "fixed", left: contextMenu.x, top: contextMenu.y }}
-        >
-          {contextMenuItem && (
-            <div className="border-b border-muted/40 px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground">
-              {contextMenuItem.name || contextMenuItem.type}
-            </div>
-          )}
-          <div
-            className="group/ctx-item flex cursor-default items-center gap-2 px-2 py-1.5 text-xs select-none hover:bg-accent hover:text-accent-foreground"
-            onClick={handleMoveUp}
-          >
-            <ArrowUpIcon className="size-3.5" />
-            Move Up
-          </div>
-          <div
-            className="group/ctx-item flex cursor-default items-center gap-2 px-2 py-1.5 text-xs select-none hover:bg-accent hover:text-accent-foreground"
-            onClick={handleMoveDown}
-          >
-            <ArrowDownIcon className="size-3.5" />
-            Move Down
-          </div>
-          <div className="-mx-0 h-px bg-border" />
-          <div
-            className="group/ctx-item flex cursor-default items-center gap-2 px-2 py-1.5 text-xs select-none hover:bg-accent hover:text-accent-foreground"
-            onClick={handleMoveToFront}
-          >
-            <ArrowUpToLineIcon className="size-3.5" />
-            Bring to Front
-          </div>
-          <div
-            className="group/ctx-item flex cursor-default items-center gap-2 px-2 py-1.5 text-xs select-none hover:bg-accent hover:text-accent-foreground"
-            onClick={handleMoveToBack}
-          >
-            <ArrowDownToLineIcon className="size-3.5" />
-            Send to Back
-          </div>
-          <div className="-mx-0 h-px bg-border" />
-          <div
-            className="group/ctx-item flex cursor-default items-center gap-2 px-2 py-1.5 text-xs text-destructive select-none hover:bg-destructive/10 hover:text-destructive"
-            onClick={handleDeleteFromMenu}
-          >
-            <Trash2Icon className="size-3.5" />
-            Delete
-            {menuDeleteIds.length > 1 && (
-              <span className="ml-auto text-[10px] text-muted-foreground">{menuDeleteIds.length}</span>
-            )}
-          </div>
+
+      {placedItems.length === 0 && (
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 p-6 text-center">
+          <p className="text-sm font-medium">This map is empty</p>
+          <p className="max-w-xs text-sm text-muted-foreground">
+            {readOnly
+              ? "Edit the layout to add zones, cameras, and sensors."
+              : "Add a component from the list, or import a layout or floor plan from the File menu."}
+          </p>
         </div>
+      )}
+
+      {placedItems.length > 0 && (
+        <div className="absolute right-3 bottom-3 flex bg-background">
+          <Button aria-label="Zoom out" onClick={() => zoomBy(1 / ZOOM_STEP)} size="icon-sm" variant="outline">
+            <MinusIcon />
+          </Button>
+          <Button
+            aria-label="Zoom in"
+            className="-ml-px"
+            onClick={() => zoomBy(ZOOM_STEP)}
+            size="icon-sm"
+            variant="outline"
+          >
+            <PlusIcon />
+          </Button>
+          <Button
+            aria-label="Show the whole map"
+            className="-ml-px"
+            disabled={isFitted}
+            onClick={fit}
+            size="icon-sm"
+            variant="outline"
+          >
+            <MaximizeIcon />
+          </Button>
+        </div>
+      )}
+
+      {contextMenu && contextMenuItem && (
+        <ItemMenu
+          deleteCount={menuDeleteIds.length}
+          name={contextMenuItem.name || contextMenuItem.type}
+          onClose={() => setContextMenu(null)}
+          onDelete={() => {
+            onDeleteItems(menuDeleteIds);
+            onSelectItems(new Set());
+          }}
+          onReorder={(move) => onReorderItem(contextMenuItem.id, move)}
+          x={contextMenu.x}
+          y={contextMenu.y}
+        />
       )}
     </div>
   );
 }
 
-/** Renders a single placed item on the Konva canvas. */
-function PlacedShape({
-  item,
-  isSelected,
-  isMultiSelected,
-  readOnly = false,
-  onUpdateItem,
-  onSelectItem,
-  onOpenDevice,
-  onContextMenu,
-  onDragStart,
-  onDragMove,
-  onDragEnd,
-  onHoverItem,
-  onHoverMove,
-}: {
-  item: PlacedItem;
-  isSelected: boolean;
-  isMultiSelected?: boolean;
-  readOnly?: boolean;
-  onUpdateItem: (id: string, patch: Partial<Pick<PlacedItem, "x" | "y" | "width" | "height">>) => void;
-  onSelectItem: (e: Konva.KonvaEventObject<MouseEvent> | Konva.KonvaEventObject<TouchEvent>) => void;
-  onOpenDevice?: (id: string) => void;
-  onContextMenu: (e: Konva.KonvaEventObject<PointerEvent>) => void;
-  onDragStart?: () => void;
-  onDragMove?: () => void;
-  onDragEnd?: (e: Konva.KonvaEventObject<DragEvent>) => void;
-  onHoverItem?: (id: string | null) => void;
-  onHoverMove?: (x: number, y: number) => void;
+function ItemMenu({
+  deleteCount,
+  name,
+  onClose,
+  onDelete,
+  onReorder,
+  x,
+  y,
+}: Point & {
+  deleteCount: number;
+  name: string;
+  onClose: () => void;
+  onDelete: () => void;
+  onReorder: (move: (typeof LAYER_ACTIONS)[number]["id"]) => void;
 }) {
-  const def = { ...ITEM_DEFS[item.type], width: item.width, height: item.height };
-  const [dragging, setDragging] = useState(false);
-  const zoneRef = useRef<Konva.Group>(null);
-  const trRef = useRef<Konva.Transformer>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
-  const itemColor = String(item.props.iconColor ?? def.stroke);
-  const fillColor = item.type === "Zone" ? hexToRgba(itemColor, 0.08) : itemColor;
-  const strokeColor = darkenHex(itemColor, 0.15);
-  const iconShape = String(item.props.iconShape ?? DEFAULT_ICON_SHAPES[item.type]);
-  const iconName = isCanvasIconName(iconShape) ? iconShape : DEFAULT_ICON_SHAPES[item.type];
+  // Opens beside the pointer, and stays inside the window near its edges.
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    if (!menu) return;
+    menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - menu.offsetWidth - 8))}px`;
+    menu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - menu.offsetHeight - 8))}px`;
+    menu.querySelector("button")?.focus();
+  }, [x, y]);
 
-  const handleDragStart = useCallback(() => {
-    setDragging(true);
-    onDragStart?.();
-  }, [onDragStart]);
+  useEffect(() => {
+    const handlePointerDown = (event: PointerEvent) => {
+      if (!menuRef.current?.contains(event.target as Node)) onClose();
+    };
+    window.addEventListener("pointerdown", handlePointerDown);
+    return () => window.removeEventListener("pointerdown", handlePointerDown);
+  }, [onClose]);
 
-  const handleDragMove = useCallback(() => {
-    onDragMove?.();
-  }, [onDragMove]);
+  const itemClass =
+    "flex min-h-8 w-full items-center gap-2 px-2.5 text-left text-xs outline-none hover:bg-accent focus:bg-accent pointer-coarse:min-h-11 [&_svg]:size-4";
 
-  const handleDragEnd = useCallback(
-    (e: Konva.KonvaEventObject<DragEvent>) => {
-      setDragging(false);
-      onDragEnd?.(e);
-    },
-    [onDragEnd],
+  return (
+    <div
+      aria-label={`Actions for ${name}`}
+      className="fixed z-50 min-w-44 border bg-popover p-1 text-popover-foreground shadow-md"
+      onClick={onClose}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" || event.key === "Tab") {
+          event.preventDefault();
+          onClose();
+        }
+        if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+        event.preventDefault();
+        const buttons = [...event.currentTarget.querySelectorAll("button")];
+        const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+        const step = event.key === "ArrowDown" ? 1 : -1;
+        buttons[(index + step + buttons.length) % buttons.length].focus();
+      }}
+      ref={menuRef}
+      role="menu"
+    >
+      <p className="truncate px-2.5 py-1.5 text-xs text-muted-foreground">{name}</p>
+      {LAYER_ACTIONS.map(({ icon: Icon, id, label }) => (
+        <button className={itemClass} key={id} onClick={() => onReorder(id)} role="menuitem" type="button">
+          <Icon aria-hidden />
+          {label}
+        </button>
+      ))}
+      <button
+        className={cn(itemClass, "mt-1 border-t text-destructive")}
+        onClick={onDelete}
+        role="menuitem"
+        type="button"
+      >
+        <Trash2Icon aria-hidden />
+        {deleteCount > 1 ? `Delete ${deleteCount} Items` : "Delete"}
+      </button>
+    </div>
   );
+}
+
+interface ShapeProps {
+  colors: CanvasColors;
+  isMultiSelected: boolean;
+  isSelected: boolean;
+  item: PlacedItem;
+  onClick: (event: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => void;
+  onContextMenu: (event: Konva.KonvaEventObject<PointerEvent>) => void;
+  onDragEnd: (event: Konva.KonvaEventObject<DragEvent>) => void;
+  onDragMove: (event: Konva.KonvaEventObject<DragEvent>) => void;
+  onDragStart: () => void;
+  onHover: (event: Konva.KonvaEventObject<MouseEvent> | null) => void;
+  readOnly: boolean;
+  scale: number;
+}
+
+/** Pointer handling that zones and devices share. */
+function shapeHandlers({
+  item,
+  onClick,
+  onContextMenu,
+  onDragEnd,
+  onDragMove,
+  onDragStart,
+  onHover,
+  readOnly,
+}: ShapeProps) {
+  const setCursor = (event: Konva.KonvaEventObject<MouseEvent>, cursor: string) => {
+    const container = event.target.getStage()?.container();
+    if (container) container.style.cursor = cursor;
+  };
+  return {
+    draggable: !readOnly,
+    name: `placed-${item.id}`,
+    onClick,
+    onContextMenu,
+    onDragEnd,
+    onDragMove,
+    onDragStart,
+    onMouseEnter: (event: Konva.KonvaEventObject<MouseEvent>) => {
+      setCursor(event, readOnly ? "pointer" : "move");
+      onHover(event);
+    },
+    onMouseLeave: (event: Konva.KonvaEventObject<MouseEvent>) => {
+      setCursor(event, "");
+      onHover(null);
+    },
+    onMouseMove: onHover,
+    onTap: onClick,
+    x: item.x,
+    y: item.y,
+  };
+}
+
+function itemColor(item: PlacedItem): string {
+  return String(item.props.iconColor ?? ITEM_DEFS[item.type].stroke);
+}
+
+function ZoneShape({
+  onUpdateItem,
+  ...props
+}: ShapeProps & {
+  onUpdateItem: CanvasEditorProps["onUpdateItem"];
+}) {
+  const { colors, isMultiSelected, isSelected, item, readOnly, scale } = props;
+  const areaRef = useRef<Konva.Rect>(null);
+  const transformerRef = useRef<Konva.Transformer>(null);
+  const color = itemColor(item);
+  const isResizable = isSelected && !readOnly;
+  const labelSize = 12 / scale;
 
   useIsomorphicLayoutEffect(() => {
-    if (item.type !== "Zone" || !isSelected || readOnly) return;
-    if (zoneRef.current && trRef.current) {
-      trRef.current.nodes([zoneRef.current]);
-      trRef.current.getLayer()?.batchDraw();
-    }
-  }, [isSelected, readOnly, item.type]);
+    if (isResizable && areaRef.current) transformerRef.current?.nodes([areaRef.current]);
+  }, [isResizable]);
 
-  const handleZoneTransformEnd = useCallback(() => {
-    const node = zoneRef.current;
-    if (!node) return;
-    const scaleX = node.scaleX();
-    const scaleY = node.scaleY();
-    node.scaleX(1);
-    node.scaleY(1);
-    onUpdateItem(item.id, {
-      x: Math.round(node.x()),
-      y: Math.round(node.y()),
-      width: Math.max(20, Math.round(node.width() * scaleX)),
-      height: Math.max(20, Math.round(node.height() * scaleY)),
-    });
-  }, [item.id, onUpdateItem]);
+  // Only the area is resized, so the name above it does not count as part of the zone.
+  const handleTransformEnd = () => {
+    const area = areaRef.current;
+    if (!area) return;
+    const patch = {
+      height: Math.max(20, Math.round(area.height() * area.scaleY())),
+      width: Math.max(20, Math.round(area.width() * area.scaleX())),
+      x: Math.round(item.x + area.x()),
+      y: Math.round(item.y + area.y()),
+    };
+    area.setAttrs({ scaleX: 1, scaleY: 1, x: 0, y: 0 });
+    onUpdateItem(item.id, patch);
+  };
 
-  const showFocus = isSelected || isMultiSelected || dragging;
-  const focusStroke = isSelected ? 2 : dragging ? 2 : 0;
-  const R = def.width / 2;
+  return (
+    <>
+      <Group {...shapeHandlers(props)}>
+        <Rect
+          fill={hexToRgba(color, isSelected ? 0.18 : 0.08)}
+          height={item.height}
+          ref={areaRef}
+          stroke={color}
+          strokeScaleEnabled={false}
+          strokeWidth={isSelected || isMultiSelected ? 2 : 1}
+          width={item.width}
+        />
+        <Text
+          ellipsis
+          fill={colors.foreground}
+          fillAfterStrokeEnabled
+          fontFamily={FONT}
+          fontSize={labelSize}
+          height={labelSize * 1.2}
+          listening={false}
+          stroke={colors.background}
+          strokeWidth={3 / scale}
+          text={item.name}
+          width={item.width}
+          wrap="none"
+          y={-labelSize * 1.2 - ZONE_NAME_GAP / scale}
+        />
+      </Group>
+      {isResizable && (
+        <Transformer
+          anchorFill="#fff"
+          anchorSize={10}
+          anchorStroke={color}
+          borderStroke={color}
+          enabledAnchors={["top-left", "top-right", "bottom-left", "bottom-right"]}
+          ignoreStroke
+          keepRatio={false}
+          onTransformEnd={handleTransformEnd}
+          ref={transformerRef}
+          rotateEnabled={false}
+        />
+      )}
+    </>
+  );
+}
 
-  switch (item.type) {
-    case "Zone":
-      return (
-        <>
-          <Group
-            draggable={!readOnly}
-            height={def.height}
-            name={`placed-${item.id}`}
-            onClick={onSelectItem}
-            onContextMenu={onContextMenu}
-            onDragEnd={readOnly ? undefined : handleDragEnd}
-            onDragMove={readOnly ? undefined : handleDragMove}
-            onDragStart={readOnly ? undefined : handleDragStart}
-            onMouseEnter={() => onHoverItem?.(item.id)}
-            onMouseLeave={() => onHoverItem?.(null)}
-            onMouseMove={(e) => {
-              const evt = e.evt as MouseEvent;
-              onHoverMove?.(evt.clientX, evt.clientY);
-            }}
-            onTap={onSelectItem}
-            ref={zoneRef}
-            width={def.width}
-            x={item.x}
-            y={item.y}
-          >
-            <Rect
-              cornerRadius={2}
-              fill={isSelected ? hexToRgba(itemColor, 0.15) : fillColor}
-              height={def.height}
-              stroke={
-                isSelected
-                  ? lightenHex(itemColor, 0.2)
-                  : isMultiSelected
-                    ? itemColor
-                    : dragging
-                      ? lightenHex(itemColor, 0.2)
-                      : strokeColor
-              }
-              strokeWidth={focusStroke || (isMultiSelected ? 1.5 : 1)}
-              width={def.width}
-            />
-            <Text
-              fill={strokeColor}
-              fontFamily="Geist Variable, sans-serif"
-              fontSize={11}
-              text={item.name}
-              x={8}
-              y={6}
-            />
-            {isMultiSelected && !isSelected && (
-              <Rect
-                dash={[3, 2]}
-                height={def.height}
-                listening={false}
-                stroke={itemColor}
-                strokeWidth={1}
-                width={def.width}
-              />
-            )}
-            {isSelected && !readOnly && (
-              <Rect
-                cornerRadius={1}
-                fill={lightenHex(itemColor, 0.2)}
-                height={8}
-                listening={false}
-                opacity={0.4}
-                width={8}
-                x={def.width - 8}
-                y={def.height - 8}
-              />
-            )}
-          </Group>
-          {isSelected && !readOnly && (
-            <Transformer
-              anchorCornerRadius={1}
-              anchorFill="#fff"
-              anchorSize={8}
-              anchorStroke={lightenHex(itemColor, 0.2)}
-              borderStroke={lightenHex(itemColor, 0.2)}
-              borderStrokeWidth={1}
-              enabledAnchors={["top-left", "top-right", "bottom-left", "bottom-right"]}
-              keepRatio={false}
-              onTransformEnd={handleZoneTransformEnd}
-              ref={trRef}
-              rotateEnabled={false}
-            />
-          )}
-        </>
-      );
+function DeviceShape({
+  isNamed,
+  onOpenDevice,
+  status,
+  ...props
+}: ShapeProps & {
+  isNamed: boolean;
+  onOpenDevice?: (id: string) => void;
+  status?: string;
+}) {
+  const { colors, isMultiSelected, isSelected, item, scale } = props;
+  const color = itemColor(item);
+  const tone = status ? deviceStatusStyle(status).tone : null;
+  const needsAttention = toneNeedsAttention(tone);
+  const glyph = tone && STATUS_GLYPH[tone];
+  const markerScale = markerScaleAt(scale);
+  const labelSize = 11 / markerScale;
+  const iconShape = String(item.props.iconShape ?? DEFAULT_ICON_SHAPES[item.type]);
+  const hasRing = isSelected || isMultiSelected;
 
-    case "CCTV":
-      return (
-        <Group
-          draggable={!readOnly}
-          name={`placed-${item.id}`}
-          onClick={onSelectItem}
-          onContextMenu={onContextMenu}
-          onDblClick={() => onOpenDevice?.(item.id)}
-          onDragEnd={readOnly ? undefined : handleDragEnd}
-          onDragMove={readOnly ? undefined : handleDragMove}
-          onDragStart={readOnly ? undefined : handleDragStart}
-          onMouseEnter={() => onHoverItem?.(item.id)}
-          onMouseLeave={() => onHoverItem?.(null)}
-          onMouseMove={(e) => {
-            const evt = e.evt as MouseEvent;
-            onHoverMove?.(evt.clientX, evt.clientY);
-          }}
-          onTap={onSelectItem}
-          x={item.x}
-          y={item.y}
-        >
-          <Circle
-            fill={isSelected ? lightenHex(itemColor, 0.2) : dragging ? lightenHex(itemColor, 0.2) : fillColor}
-            radius={R + (showFocus ? 4 : 0)}
-            stroke={isSelected ? itemColor : dragging ? itemColor : strokeColor}
-            strokeWidth={focusStroke || (isMultiSelected ? 1.5 : 1)}
+  return (
+    <Group
+      {...shapeHandlers(props)}
+      onDblClick={() => onOpenDevice?.(item.id)}
+      scaleX={markerScale / scale}
+      scaleY={markerScale / scale}
+    >
+      {hasRing && (
+        <Circle radius={MARKER_RADIUS + (needsAttention ? 9 : 5)} stroke={colors.foreground} strokeWidth={2} />
+      )}
+      {needsAttention && <Circle radius={MARKER_RADIUS + 4} stroke={colors[tone]} strokeWidth={3} />}
+      <Circle
+        fill={isSelected ? lightenHex(color, 0.1) : color}
+        hitStrokeWidth={16}
+        radius={MARKER_RADIUS}
+        stroke={darkenHex(color, 0.15)}
+        strokeWidth={1}
+      />
+      <CanvasItemIcon name={isCanvasIconName(iconShape) ? iconShape : DEFAULT_ICON_SHAPES[item.type]} />
+      {glyph && (
+        <Group listening={false} x={14} y={-14}>
+          <Circle fill={colors[tone]} radius={8} stroke={colors.background} strokeWidth={2} />
+          <Text
+            align="center"
+            fill={colors.background}
+            fontFamily={FONT}
+            fontSize={13}
+            fontStyle="bold"
+            height={16}
+            text={glyph}
+            verticalAlign="middle"
+            width={16}
+            x={-8}
+            y={-7}
           />
-          <CanvasItemIcon name={iconName} />
-          {isMultiSelected && !isSelected && (
-            <Circle dash={[3, 3]} listening={false} radius={R + 8} stroke={itemColor} strokeWidth={1} />
-          )}
-          {isSelected && !readOnly && (
-            <Circle dash={[3, 3]} listening={false} radius={R + 6} stroke={itemColor} strokeWidth={1} />
-          )}
         </Group>
-      );
-
-    case "Sensor":
-      return (
-        <Group
-          draggable={!readOnly}
-          name={`placed-${item.id}`}
-          onClick={onSelectItem}
-          onContextMenu={onContextMenu}
-          onDblClick={() => onOpenDevice?.(item.id)}
-          onDragEnd={readOnly ? undefined : handleDragEnd}
-          onDragMove={readOnly ? undefined : handleDragMove}
-          onDragStart={readOnly ? undefined : handleDragStart}
-          onMouseEnter={() => onHoverItem?.(item.id)}
-          onMouseLeave={() => onHoverItem?.(null)}
-          onMouseMove={(e) => {
-            const evt = e.evt as MouseEvent;
-            onHoverMove?.(evt.clientX, evt.clientY);
-          }}
-          onTap={onSelectItem}
-          x={item.x}
-          y={item.y}
-        >
-          <Circle
-            fill={isSelected ? lightenHex(itemColor, 0.2) : dragging ? lightenHex(itemColor, 0.2) : fillColor}
-            radius={R + (showFocus ? 4 : 0)}
-            stroke={isSelected ? itemColor : dragging ? itemColor : strokeColor}
-            strokeWidth={focusStroke || (isMultiSelected ? 1.5 : 1)}
-          />
-          <CanvasItemIcon name={iconName} />
-          {isMultiSelected && !isSelected && (
-            <Circle dash={[3, 3]} listening={false} radius={R + 8} stroke={itemColor} strokeWidth={1} />
-          )}
-          {isSelected && !readOnly && (
-            <Circle dash={[3, 3]} listening={false} radius={R + 6} stroke={itemColor} strokeWidth={1} />
-          )}
-        </Group>
-      );
-
-    case "Signal":
-      return (
-        <Group
-          draggable={!readOnly}
-          name={`placed-${item.id}`}
-          onClick={onSelectItem}
-          onContextMenu={onContextMenu}
-          onDblClick={() => onOpenDevice?.(item.id)}
-          onDragEnd={readOnly ? undefined : handleDragEnd}
-          onDragMove={readOnly ? undefined : handleDragMove}
-          onDragStart={readOnly ? undefined : handleDragStart}
-          onMouseEnter={() => onHoverItem?.(item.id)}
-          onMouseLeave={() => onHoverItem?.(null)}
-          onMouseMove={(e) => {
-            const evt = e.evt as MouseEvent;
-            onHoverMove?.(evt.clientX, evt.clientY);
-          }}
-          onTap={onSelectItem}
-          x={item.x}
-          y={item.y}
-        >
-          <Circle
-            fill={isSelected ? lightenHex(itemColor, 0.2) : dragging ? lightenHex(itemColor, 0.2) : fillColor}
-            radius={R + (showFocus ? 4 : 0)}
-            stroke={isSelected ? itemColor : dragging ? itemColor : strokeColor}
-            strokeWidth={focusStroke || (isMultiSelected ? 1.5 : 1)}
-          />
-          <CanvasItemIcon name={iconName} />
-          {isMultiSelected && !isSelected && (
-            <Circle dash={[3, 3]} listening={false} radius={R + 8} stroke={itemColor} strokeWidth={1} />
-          )}
-          {isSelected && !readOnly && (
-            <Circle dash={[3, 3]} listening={false} radius={R + 6} stroke={itemColor} strokeWidth={1} />
-          )}
-        </Group>
-      );
-  }
+      )}
+      {isNamed && (
+        <Text
+          align="center"
+          ellipsis
+          fill={colors.foreground}
+          fillAfterStrokeEnabled
+          fontFamily={FONT}
+          fontSize={labelSize}
+          fontStyle={needsAttention ? "600" : "normal"}
+          height={labelSize * 1.2}
+          listening={false}
+          stroke={colors.background}
+          strokeWidth={3}
+          text={item.name}
+          width={DEVICE_NAME_WIDTH}
+          wrap="none"
+          x={-DEVICE_NAME_WIDTH / 2}
+          y={nameTop(hasRing, needsAttention)}
+        />
+      )}
+    </Group>
+  );
 }

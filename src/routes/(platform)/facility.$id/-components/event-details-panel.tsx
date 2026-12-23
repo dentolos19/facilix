@@ -1,30 +1,40 @@
-import { AlertTriangleIcon, ImageIcon, Maximize2Icon, VideoIcon, ZoomInIcon, ZoomOutIcon } from "lucide-react";
+import { AlertTriangleIcon, Maximize2Icon, VideoIcon, ZoomInIcon, ZoomOutIcon } from "lucide-react";
 import type { CSSProperties } from "react";
 import { useMemo, useState } from "react";
 
+import { DetailList, type DetailRow } from "#/components/detail-list";
 import { type DetectionBox, EvidenceImage } from "#/components/evidence-image";
+import { SeverityBadge, severityStyle, StatusIcon } from "#/components/status-indicator";
 import { Button } from "#/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "#/components/ui/dialog";
-import { ScrollArea } from "#/components/ui/scroll-area";
+import {
+  formatCount,
+  formatDuration,
+  formatExact,
+  formatLabel,
+  formatMeasurement,
+  formatRelativeInline,
+} from "#/lib/format";
 import type { FacilityEventAttachmentRow, FacilityEventView } from "#/lib/functions/events";
+import { cn } from "#/lib/utils";
 
-import { EventSeverityBadge } from "./global-events-panel";
+import { DetailsPanel, DetailsSection } from "./details-panel";
 
-const VALUE_KEYS = [
-  "sensorType",
-  "value",
-  "unit",
-  "status",
-  "count",
-  "threshold",
-  "operator",
-  "thresholdMode",
-  "confidence",
-  "matchedLabels",
-  "detectionCount",
-  "alertCount",
-  "durationSec",
-] as const;
+const MAX_OCCURRENCES = 20;
+
+/** The measured values worth showing, in this order. */
+const VALUE_LABELS = {
+  value: "Reading",
+  threshold: "Limit",
+  count: "Counted",
+  confidence: "Confidence",
+  matchedLabels: "Objects",
+  detectionCount: "Detections",
+  alertCount: "Alerts",
+  durationSec: "Recording Length",
+} as const;
+
+const VALUE_KEYS = Object.keys(VALUE_LABELS) as (keyof typeof VALUE_LABELS)[];
 
 const RESERVED_KEYS = new Set([
   "source",
@@ -47,305 +57,277 @@ const RESERVED_KEYS = new Set([
   "firstSeen",
   "lastSeen",
   "sceneSummary",
+  "operator",
+  "sensorType",
+  "status",
+  "thresholdMode",
+  "timestamp",
+  "unit",
   ...VALUE_KEYS,
 ]);
 
-export function EventDetailsPanel({ event }: { event: FacilityEventView }) {
-  const primaryAttachment =
+export function EventDetailsPanel({
+  event,
+  onSelectDevice,
+}: {
+  event: FacilityEventView;
+  onSelectDevice: (deviceId: string) => void;
+}) {
+  const primary =
     event.attachments.find((item) => item.kind === "video") ??
     event.attachments.find((item) => item.role === "primary") ??
     event.attachments[0] ??
     null;
-  const eventKey = `${event.id}:${primaryAttachment?.id ?? ""}`;
-  const [selectedAttachmentState, setSelectedAttachmentState] = useState<{ eventId: string; id: string | null }>({
-    eventId: eventKey,
-    id: primaryAttachment?.id ?? null,
-  });
-  const [zoomState, setZoomState] = useState({ eventId: eventKey, open: false, value: 1 });
-  const [failedAttachmentState, setFailedAttachmentState] = useState({
-    eventId: eventKey,
-    id: null as string | null,
-  });
-  const selectedAttachmentId =
-    selectedAttachmentState.eventId === eventKey ? selectedAttachmentState.id : (primaryAttachment?.id ?? null);
-  const zoomOpen = zoomState.eventId === eventKey && zoomState.open;
-  const zoom = zoomState.eventId === eventKey ? zoomState.value : 1;
-  const failedAttachmentId = failedAttachmentState.eventId === eventKey ? failedAttachmentState.id : null;
+  const [selectedId, setSelectedId] = useState(primary?.id ?? null);
+  const [failedIds, setFailedIds] = useState<ReadonlySet<string>>(new Set());
+  const [isZoomed, setIsZoomed] = useState(false);
 
-  const setSelectedAttachmentId = (id: string | null) => {
-    setSelectedAttachmentState({ eventId: eventKey, id });
-  };
-  const setFailedAttachmentId = (id: string | null) => {
-    setFailedAttachmentState({ eventId: eventKey, id });
-  };
-  const setZoomOpen = (open: boolean) => {
-    setZoomState((current) => ({
-      eventId: eventKey,
-      open,
-      value: current.eventId === eventKey ? current.value : 1,
-    }));
-  };
-  const setZoom = (nextZoom: number | ((value: number) => number)) => {
-    setZoomState((current) => {
-      const value = current.eventId === eventKey ? current.value : 1;
-      return {
-        eventId: eventKey,
-        open: current.eventId === eventKey ? current.open : false,
-        value: typeof nextZoom === "function" ? nextZoom(value) : nextZoom,
-      };
-    });
-  };
-
-  const selectedAttachment = event.attachments.find((item) => item.id === selectedAttachmentId) ?? primaryAttachment;
-  const attachmentContext = buildAttachmentContext(selectedAttachment, event);
-  const values = useMemo(() => buildValueRows(event.data), [event.data]);
-  const technicalData = useMemo(
-    () => Object.fromEntries(Object.entries(event.data).filter(([key]) => !RESERVED_KEYS.has(key))),
-    [event.data],
-  );
-  const description = asText(event.data.description) ?? event.message;
+  const selected = event.attachments.find((item) => item.id === selectedId) ?? primary;
+  const hint = buildAttachmentContext(selected, event);
+  const description = asText(event.data.description);
   const reason = asText(event.data.reason);
-  const recommendedAction = asText(event.data.recommendedAction);
-  const incidentSummary = asText(event.data.incidentSummary);
-  const incidentSummarySource = event.data.incidentSummarySource === "ai" ? "ai" : "compiled";
-  const findings = useMemo(() => buildFindings(event.data.findings), [event.data.findings]);
-  const recommendedActions = uniqueStrings([
-    recommendedAction ?? "",
+  const summary = event.data.incidentSummarySource === "ai" ? asText(event.data.incidentSummary) : null;
+  const findings = buildFindings(event.data.findings);
+  const actions = uniqueStrings([
+    asText(event.data.recommendedAction) ?? "",
     ...toStringArray(event.data.recommendedActions),
     ...findings.map((finding) => finding.recommendedAction ?? ""),
   ]);
+  const technicalData = Object.fromEntries(Object.entries(event.data).filter(([key]) => !RESERVED_KEYS.has(key)));
+  const markFailed = (id: string) => setFailedIds((current) => new Set(current).add(id));
+
+  const rows: DetailRow[] = [
+    { label: "Device", value: event.deviceName },
+    ...(event.zoneName ? [{ label: "Zone", value: event.zoneName }] : []),
+    ...(event.occurrenceCount > 1
+      ? [
+          { label: "First Seen", value: formatExact(event.firstSeen) },
+          { label: "Last Seen", value: formatExact(event.lastSeen) },
+        ]
+      : [{ label: "Recorded", value: formatExact(event.createdAt) }]),
+    ...(asText(event.data.pluginName) ? [{ label: "Found By", value: asText(event.data.pluginName) }] : []),
+    ...(description ? [{ label: "Looks For", value: description }] : []),
+    ...buildValueRows(event.data),
+    { isCode: true, label: "Event Type", value: event.type },
+  ];
 
   return (
     <>
-      <ScrollArea className="h-full">
-        <div className="flex flex-col gap-3 p-4">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <p className="font-mono text-[9px] tracking-wider text-muted-foreground uppercase">Event details</p>
-              <h3 className="mt-0.5 text-sm leading-snug font-medium text-foreground">{event.message}</h3>
-              {event.occurrenceCount > 1 && (
-                <p className="mt-1 font-mono text-[9px] text-muted-foreground">
-                  {event.occurrenceCount} observations grouped into this incident
+      <DetailsPanel
+        action={
+          event.deviceId ? (
+            <Button onClick={() => onSelectDevice(event.deviceId!)} size="sm" variant="outline">
+              Show {event.deviceType === "CCTV" ? "Camera" : "Device"}
+            </Button>
+          ) : null
+        }
+        badge={<SeverityBadge severity={event.severity} />}
+        subtitle={
+          <>
+            {event.deviceName}, {formatRelativeInline(event.lastSeen)}
+            {event.occurrenceCount > 1 ? `, seen ${event.occurrenceCount} times` : null}
+          </>
+        }
+        title={event.message}
+      >
+        {event.attachments.length > 0 ? (
+          <DetailsSection title="Evidence">
+            <EventAttachmentViewer
+              attachments={event.attachments}
+              failedIds={failedIds}
+              onAttachmentError={markFailed}
+              onOpenZoom={() => setIsZoomed(true)}
+              onSelectAttachment={setSelectedId}
+              selectedAttachment={selected}
+            />
+            {hint ? <p className="mt-2 text-xs text-muted-foreground">{hint}</p> : null}
+          </DetailsSection>
+        ) : null}
+
+        {actions.length > 0 ? (
+          <DetailsSection title="What to Do">
+            <ul className="flex flex-col gap-1.5 text-sm md:text-xs">
+              {actions.map((action) => (
+                <li key={action}>{action}</li>
+              ))}
+            </ul>
+          </DetailsSection>
+        ) : null}
+
+        {summary || reason ? (
+          <DetailsSection title="What Happened">
+            <div className="flex flex-col gap-2 text-sm leading-relaxed md:text-xs md:leading-relaxed">
+              {reason ? <p>{reason}</p> : null}
+              {summary ? (
+                <p>
+                  {summary} <span className="text-muted-foreground">(Written by AI)</span>
                 </p>
-              )}
+              ) : null}
             </div>
-            <EventSeverityBadge severity={event.severity} />
-          </div>
+          </DetailsSection>
+        ) : null}
 
-          {incidentSummary && (
-            <section className="border border-violet-500/25 bg-violet-500/5 p-3">
-              <p className="font-mono text-[9px] tracking-wider text-violet-700 uppercase dark:text-violet-400">
-                {incidentSummarySource === "ai" ? "AI Incident Summary" : "Incident Summary"}
-              </p>
-              <p className="mt-1 text-[11px] leading-relaxed text-foreground/80">{incidentSummary}</p>
-            </section>
-          )}
+        {findings.length > 1 ? (
+          <DetailsSection title="Findings">
+            <ul className="flex flex-col gap-3 text-xs">
+              {findings.map((finding, index) => {
+                const style = severityStyle(finding.severity);
+                return (
+                  <li className="flex items-start gap-2" key={finding.key}>
+                    <StatusIcon aria-label={style.label} style={style} />
+                    <div>
+                      <p className="font-medium">{finding.pluginName ?? `Finding ${index + 1}`}</p>
+                      {finding.reason ? <p className="mt-0.5 text-muted-foreground">{finding.reason}</p> : null}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </DetailsSection>
+        ) : null}
 
-          <EventAttachmentViewer
-            attachments={event.attachments}
-            failedAttachmentId={failedAttachmentId}
-            onAttachmentError={setFailedAttachmentId}
-            onOpenZoom={() => {
-              setZoom(1);
-              setZoomOpen(true);
-            }}
-            onSelectAttachment={setSelectedAttachmentId}
-            selectedAttachment={selectedAttachment}
-          />
+        <DetailsSection title="Details">
+          <DetailList rows={rows} />
+        </DetailsSection>
 
-          {attachmentContext && (
-            <section className="border border-sky-500/25 bg-sky-500/5 p-3">
-              <p className="font-mono text-[9px] tracking-wider text-sky-700 uppercase dark:text-sky-400">
-                What to look for
-              </p>
-              <p className="mt-1 text-[11px] leading-relaxed text-foreground/80">{attachmentContext}</p>
-            </section>
-          )}
-
-          <section className="border border-border bg-muted/20 p-3">
-            <p className="font-mono text-[9px] tracking-wider text-muted-foreground uppercase">What happened</p>
-            <p className="mt-1 text-[11px] leading-relaxed text-foreground/80">{description}</p>
-            {reason && (
-              <div className="mt-2 border-t border-border/60 pt-2">
-                <p className="text-[10px] text-muted-foreground">Reason</p>
-                <p className="mt-0.5 text-[11px] leading-relaxed text-foreground/75">{reason}</p>
-              </div>
-            )}
-          </section>
-
-          {findings.length > 0 && (
-            <section className="border border-border">
-              <div className="border-b border-border/60 px-3 py-2">
-                <p className="font-mono text-[9px] tracking-wider text-muted-foreground uppercase">Compiled findings</p>
-              </div>
-              {findings.map((finding, index) => (
-                <article className="border-b border-border/60 p-3 last:border-b-0" key={finding.key}>
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-[11px] font-medium text-foreground/80">
-                      {finding.pluginName ?? `Finding ${index + 1}`}
-                    </p>
-                    <EventSeverityBadge severity={finding.severity} />
-                  </div>
-                  {finding.reason && (
-                    <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground">{finding.reason}</p>
-                  )}
-                </article>
+        {event.occurrenceCount > 1 ? (
+          <DetailsSection title={`Seen ${event.occurrenceCount} Times`}>
+            <ul className="divide-y text-xs">
+              {event.occurrences.slice(0, MAX_OCCURRENCES).map((occurrence) => (
+                <li className="flex flex-col gap-0.5 py-2 first:pt-0 last:pb-0" key={occurrence.id}>
+                  <span>{occurrence.message}</span>
+                  <span className="text-muted-foreground">
+                    {formatExact(occurrence.createdAt)}
+                    {occurrence.attachments.length > 0
+                      ? `, ${formatCount(occurrence.attachments.length, "evidence file")}`
+                      : null}
+                  </span>
+                </li>
               ))}
-            </section>
-          )}
+            </ul>
+            {event.occurrenceCount > MAX_OCCURRENCES ? (
+              <p className="mt-2 text-xs text-muted-foreground">Only the latest {MAX_OCCURRENCES} are listed.</p>
+            ) : null}
+          </DetailsSection>
+        ) : null}
 
-          <section className="border border-border">
-            <DetailRow label="Device" value={event.deviceName} />
-            {event.zoneName && <DetailRow label="Zone" value={event.zoneName} />}
-            <DetailRow label="Event Type" monospace value={event.type} />
-            {event.occurrenceCount > 1 ? (
-              <>
-                <DetailRow label="First Observed" value={new Date(event.firstSeen).toLocaleString()} />
-                <DetailRow label="Last Observed" value={new Date(event.lastSeen).toLocaleString()} />
-                <DetailRow label="Observations" value={String(event.occurrenceCount)} />
-              </>
-            ) : (
-              <DetailRow label="Recorded" value={new Date(event.createdAt).toLocaleString()} />
-            )}
-            {asText(event.data.pluginName) && <DetailRow label="Intelligence" value={asText(event.data.pluginName)!} />}
-            {asText(event.data.alertKind) && <DetailRow label="Rule" value={humanize(asText(event.data.alertKind)!)} />}
-            {values.map((row) => (
-              <DetailRow key={row.label} label={row.label} value={row.value} />
-            ))}
-          </section>
+        {Object.keys(technicalData).length > 0 ? (
+          <details className="px-4 py-2 text-xs">
+            <summary className="flex min-h-9 cursor-pointer items-center text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11">
+              Show Raw Data
+            </summary>
+            <pre className="mb-2 overflow-x-auto bg-muted p-3 font-mono leading-relaxed" tabIndex={0}>
+              {JSON.stringify(technicalData, null, 2)}
+            </pre>
+          </details>
+        ) : null}
+      </DetailsPanel>
 
-          {recommendedActions.length > 0 && (
-            <section className="border border-amber-500/25 bg-amber-500/5 p-3">
-              <p className="font-mono text-[9px] tracking-wider text-amber-700 uppercase dark:text-amber-400">
-                Recommended response
-              </p>
-              <div className="mt-1 flex flex-col gap-1.5">
-                {recommendedActions.map((action) => (
-                  <p className="text-[11px] leading-relaxed text-foreground/80" key={action}>
-                    {action}
-                  </p>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {event.occurrenceCount > 1 && (
-            <section className="border border-border">
-              <div className="border-b border-border/60 px-3 py-2">
-                <p className="font-mono text-[9px] tracking-wider text-muted-foreground uppercase">
-                  Observation history
-                </p>
-              </div>
-              {event.occurrences.map((occurrence) => (
-                <div className="border-b border-border/60 px-3 py-2 last:border-b-0" key={occurrence.id}>
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-[10px] text-foreground/75">{occurrence.message}</p>
-                    <span className="shrink-0 font-mono text-[9px] text-muted-foreground">
-                      {new Date(occurrence.createdAt).toLocaleString()}
-                    </span>
-                  </div>
-                  {occurrence.attachments.length > 0 && (
-                    <p className="mt-0.5 font-mono text-[9px] text-muted-foreground">
-                      {occurrence.attachments.length} evidence {occurrence.attachments.length === 1 ? "file" : "files"}
-                    </p>
-                  )}
-                </div>
-              ))}
-            </section>
-          )}
-
-          {Object.keys(technicalData).length > 0 && (
-            <details className="border border-border p-2 text-[10px] text-muted-foreground">
-              <summary className="cursor-pointer font-medium">Technical metadata</summary>
-              <pre className="mt-2 overflow-x-auto font-mono text-[9px] break-all whitespace-pre-wrap">
-                {JSON.stringify(technicalData, null, 2)}
-              </pre>
-            </details>
-          )}
-        </div>
-      </ScrollArea>
-
-      <Dialog onOpenChange={setZoomOpen} open={zoomOpen}>
-        <DialogContent className="flex h-[90vh] max-w-[95vw] flex-col gap-3 sm:max-w-6xl">
-          <DialogHeader>
-            <DialogTitle>Evidence Image</DialogTitle>
-          </DialogHeader>
-          <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto border border-border bg-black/95">
-            {selectedAttachment?.kind === "image" && (
-              <EventEvidenceImage
-                alt={`Evidence from ${event.deviceName}`}
-                attachment={selectedAttachment}
-                className="transition-transform"
-                imageClassName="block max-h-none max-w-none"
-                onError={() => setFailedAttachmentId(selectedAttachment.id)}
-                style={{ transform: `scale(${zoom})` }}
-              />
-            )}
-          </div>
-          <div className="flex items-center justify-center gap-2">
-            <Button
-              aria-label="Zoom out"
-              disabled={zoom <= 1}
-              onClick={() => setZoom((value) => Math.max(1, value - 0.25))}
-              size="icon-sm"
-              variant="outline"
-            >
-              <ZoomOutIcon className="size-3.5" />
-            </Button>
-            <span className="w-14 text-center font-mono text-[10px] text-muted-foreground">
-              {Math.round(zoom * 100)}%
-            </span>
-            <Button
-              aria-label="Zoom in"
-              disabled={zoom >= 3}
-              onClick={() => setZoom((value) => Math.min(3, value + 0.25))}
-              size="icon-sm"
-              variant="outline"
-            >
-              <ZoomInIcon className="size-3.5" />
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      {selected?.kind === "image" ? (
+        <EvidenceDialog
+          attachment={selected}
+          deviceName={event.deviceName}
+          onError={() => markFailed(selected.id)}
+          onOpenChange={setIsZoomed}
+          open={isZoomed}
+        />
+      ) : null}
     </>
+  );
+}
+
+function EvidenceDialog({
+  attachment,
+  deviceName,
+  onError,
+  onOpenChange,
+  open,
+}: {
+  attachment: FacilityEventAttachmentRow;
+  deviceName: string;
+  onError: () => void;
+  onOpenChange: (open: boolean) => void;
+  open: boolean;
+}) {
+  const [zoom, setZoom] = useState(1);
+  return (
+    <Dialog
+      onOpenChange={(next) => {
+        setZoom(1);
+        onOpenChange(next);
+      }}
+      open={open}
+    >
+      <DialogContent className="flex h-[calc(100dvh-3rem-var(--concept-notice-height))] flex-col gap-3 sm:max-w-6xl">
+        <DialogHeader>
+          <DialogTitle>Evidence From {deviceName}</DialogTitle>
+        </DialogHeader>
+        <div className="min-h-0 flex-1 overflow-auto border bg-black" tabIndex={0}>
+          <EventEvidenceImage
+            alt={`Evidence from ${deviceName}`}
+            attachment={attachment}
+            className="mx-auto"
+            imageClassName="block w-full"
+            onError={onError}
+            // Grows the box itself, so every part of a zoomed image can be scrolled to.
+            style={{ width: `${zoom * 100}%` }}
+          />
+        </div>
+        <div className="flex items-center justify-center gap-2">
+          <Button
+            aria-label="Zoom out"
+            disabled={zoom <= 1}
+            onClick={() => setZoom((value) => Math.max(1, value - 0.5))}
+            size="icon-sm"
+            variant="outline"
+          >
+            <ZoomOutIcon />
+          </Button>
+          <span aria-live="polite" className="w-12 text-center text-xs tabular-nums">
+            {Math.round(zoom * 100)}%
+          </span>
+          <Button
+            aria-label="Zoom in"
+            disabled={zoom >= 4}
+            onClick={() => setZoom((value) => Math.min(4, value + 0.5))}
+            size="icon-sm"
+            variant="outline"
+          >
+            <ZoomInIcon />
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
 function EventAttachmentViewer({
   attachments,
   selectedAttachment,
-  failedAttachmentId,
+  failedIds,
   onSelectAttachment,
   onOpenZoom,
   onAttachmentError,
 }: {
   attachments: FacilityEventAttachmentRow[];
   selectedAttachment: FacilityEventAttachmentRow | null;
-  failedAttachmentId: string | null;
+  failedIds: ReadonlySet<string>;
   onSelectAttachment: (id: string) => void;
   onOpenZoom: () => void;
   onAttachmentError: (id: string) => void;
 }) {
-  if (attachments.length === 0) {
-    return (
-      <div className="flex min-h-28 flex-col items-center justify-center gap-2 border border-dashed border-border bg-muted/10 p-4 text-center text-muted-foreground">
-        <ImageIcon className="size-5 opacity-50" />
-        <p className="text-[10px]">No evidence attachments were captured for this event.</p>
-      </div>
-    );
-  }
-
   return (
-    <section className="flex flex-col gap-2">
-      <div className="relative aspect-video overflow-hidden border border-border bg-black/90">
-        {selectedAttachment?.id === failedAttachmentId ? (
-          <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-muted-foreground">
-            <AlertTriangleIcon className="size-5" />
-            <p className="text-[10px]">This evidence file is no longer available.</p>
+    <div className="flex flex-col gap-2">
+      <div className="relative aspect-video overflow-hidden border bg-black">
+        {selectedAttachment && failedIds.has(selectedAttachment.id) ? (
+          <div className="flex h-full flex-col items-center justify-center gap-2 bg-muted text-center text-xs text-muted-foreground">
+            <AlertTriangleIcon aria-hidden className="size-5" />
+            This evidence is no longer available.
           </div>
         ) : selectedAttachment?.kind === "video" ? (
           <video
-            className="h-full w-full object-contain"
+            aria-label="Evidence video"
+            className="size-full object-contain"
             controls
             onError={() => onAttachmentError(selectedAttachment.id)}
             playsInline
@@ -355,47 +337,52 @@ function EventAttachmentViewer({
         ) : selectedAttachment ? (
           <>
             <EventEvidenceImage
-              alt="Annotated event evidence"
+              alt="Evidence with detected objects marked"
               attachment={selectedAttachment}
-              className="h-full w-full"
-              imageClassName="h-full w-full object-contain"
+              className="size-full"
+              imageClassName="size-full object-contain"
               onError={() => onAttachmentError(selectedAttachment.id)}
             />
             <Button
-              aria-label="Open image zoom"
-              className="absolute top-2 right-2 bg-black/60 text-white hover:bg-black/80"
+              aria-label="Enlarge the image"
+              className="absolute top-2 right-2"
               onClick={onOpenZoom}
               size="icon-sm"
-              variant="ghost"
+              variant="secondary"
             >
-              <Maximize2Icon className="size-3.5" />
+              <Maximize2Icon />
             </Button>
           </>
         ) : null}
       </div>
 
-      {attachments.length > 1 && (
-        <div className="grid grid-cols-4 gap-1.5">
-          {attachments.map((item) => (
-            <button
-              aria-label={`View ${item.kind} attachment`}
-              className={`flex aspect-video items-center justify-center overflow-hidden border border-border bg-muted/20 transition-colors ${
-                selectedAttachment?.id === item.id ? "ring-1 ring-ring" : "hover:bg-muted/40"
-              }`}
-              key={item.id}
-              onClick={() => onSelectAttachment(item.id)}
-              type="button"
-            >
-              {item.kind === "video" ? (
-                <VideoIcon className="size-4 text-muted-foreground" />
-              ) : (
-                <img alt="" className="h-full w-full object-cover" loading="lazy" src={item.url} />
-              )}
-            </button>
-          ))}
+      {attachments.length > 1 ? (
+        <div className="grid grid-cols-4 gap-2">
+          {attachments.map((item, index) => {
+            const isSelected = selectedAttachment?.id === item.id;
+            return (
+              <button
+                aria-label={`Show ${item.kind} ${index + 1} of ${attachments.length}`}
+                aria-pressed={isSelected}
+                className={cn(
+                  "flex aspect-video min-h-11 w-full items-center justify-center overflow-hidden border bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  isSelected && "outline-2 outline-offset-1 outline-foreground",
+                )}
+                key={item.id}
+                onClick={() => onSelectAttachment(item.id)}
+                type="button"
+              >
+                {item.kind === "video" ? (
+                  <VideoIcon aria-hidden className="size-4 text-muted-foreground" />
+                ) : (
+                  <img alt="" className="size-full object-cover" loading="lazy" src={item.url} />
+                )}
+              </button>
+            );
+          })}
         </div>
-      )}
-    </section>
+      ) : null}
+    </div>
   );
 }
 
@@ -496,44 +483,26 @@ function buildAttachmentContext(
   const confidence = confidenceValues.length > 0 ? Math.max(...confidenceValues) : null;
   const detectionCount = toFiniteNumber(metadata.detectionCount) ?? detections.length;
   const atSec = toFiniteNumber(metadata.atSec);
-  const subject = labels.length > 0 ? labels.map(humanize).join(", ") : "the highlighted activity";
+  const subject = labels.map((label) => formatLabel(label).toLowerCase()).join(", ");
 
-  if (attachment?.kind === "image") {
-    const detectionSummary =
-      detectionCount > 0
-        ? `${detectionCount} detection${detectionCount === 1 ? "" : "s"}${labels.length > 0 ? `: ${subject}` : ""}`
-        : subject;
-    const parts = [`Bounding boxes mark ${detectionSummary.toLowerCase()}`];
-    if (atSec !== null) parts.push(`captured ${atSec.toFixed(1)} seconds into the clip`);
-    if (confidence !== null) parts.push(`with up to ${Math.round(confidence * 100)}% confidence`);
-    return `${parts.join(", ")}.`;
-  }
+  if (attachment?.kind !== "image") return subject ? `Watch for: ${subject}.` : null;
 
-  const reason = asText(event.data.reason);
-  if (attachment?.kind === "video") {
-    return reason ? `Review the clip for ${subject.toLowerCase()}. ${reason}` : `Review the clip for ${subject}.`;
-  }
-
-  return reason;
+  const parts = [
+    ...(detectionCount > 0
+      ? [`${formatCount(detectionCount, "detection")} marked${subject ? ` (${subject})` : ""}`]
+      : []),
+    ...(confidence === null ? [] : [`up to ${Math.round(confidence * 100)}% confidence`]),
+    ...(atSec === null ? [] : [`${formatDuration(atSec)} into the recording`]),
+  ];
+  return parts.length > 0 ? `${parts.join(", ")}.` : null;
 }
 
-function DetailRow({ label, value, monospace }: { label: string; value: string; monospace?: boolean }) {
-  return (
-    <div className="flex items-start justify-between gap-3 border-b border-border/60 px-3 py-2 last:border-b-0">
-      <dt className="shrink-0 text-[10px] text-muted-foreground">{label}</dt>
-      <dd className={`text-right text-[10px] break-words text-foreground/75 ${monospace ? "font-mono" : ""}`}>
-        {value}
-      </dd>
-    </div>
-  );
-}
-
-function buildValueRows(data: Record<string, unknown>): Array<{ label: string; value: string }> {
-  const rows: Array<{ label: string; value: string }> = [];
+function buildValueRows(data: Record<string, unknown>): DetailRow[] {
+  const rows: DetailRow[] = [];
   for (const key of VALUE_KEYS) {
     const value = data[key];
     if (value === undefined || value === null || value === "") continue;
-    rows.push({ label: humanize(key), value: formatValue(key, value, data) });
+    rows.push({ label: VALUE_LABELS[key], value: formatValue(key, value, data) });
   }
   return rows;
 }
@@ -565,19 +534,14 @@ function buildFindings(value: unknown): EventFinding[] {
   });
 }
 
-function formatValue(key: string, value: unknown, data: Record<string, unknown>): string {
-  if (key === "confidence" && typeof value === "number") return `${Math.round(value * 100)}%`;
-  if (key === "value" && data.unit) return `${value}${String(data.unit)}`;
-  if (Array.isArray(value)) return value.map(String).join(", ");
-  if (typeof value === "boolean") return value ? "Yes" : "No";
-  return String(value);
-}
-
-function humanize(value: string): string {
-  return value
-    .replace(/([a-z])([A-Z])/g, "$1 $2")
-    .replace(/[-_:]+/g, " ")
-    .replace(/\b\w/g, (character) => character.toUpperCase());
+function formatValue(key: keyof typeof VALUE_LABELS, value: unknown, data: Record<string, unknown>): string {
+  if (typeof value === "number") {
+    if (key === "confidence") return `${Math.round(value * 100)}%`;
+    if (key === "durationSec") return formatDuration(value);
+    if (key === "value" || key === "threshold") return formatMeasurement(value, asText(data.unit));
+    return value.toLocaleString();
+  }
+  return Array.isArray(value) ? value.map((item) => formatLabel(String(item))).join(", ") : String(value);
 }
 
 function asText(value: unknown): string | null {

@@ -1,4 +1,6 @@
-import type { Dispatch, SetStateAction } from "react";
+import type { Dispatch, Ref, SetStateAction } from "react";
+
+import type { DeviceStatus } from "#/lib/monitoring/device-status";
 
 // ─── Domain types for the facility editor ─────────────────────────────────
 // (merged from src/lib/types.ts)
@@ -240,6 +242,18 @@ export function recomputeZoneLinks(items: PlacedItem[]): PlacedItem[] {
   });
 }
 
+/** Moves one item in the drawing order. Later items are drawn on top. */
+export function reorderItem(items: PlacedItem[], id: string, move: LayerMove): PlacedItem[] {
+  const from = items.findIndex((item) => item.id === id);
+  if (from === -1) return items;
+  const last = items.length - 1;
+  const to = { back: 0, down: Math.max(0, from - 1), front: last, up: Math.min(last, from + 1) }[move];
+  if (to === from) return items;
+  const next = [...items];
+  next.splice(to, 0, ...next.splice(from, 1));
+  return recomputeZoneLinks(next);
+}
+
 /** Reconstruct PlacedItem[] from canvas layout + zone rows + device rows. */
 export function fromSnapshot(
   layout: CanvasLayoutData,
@@ -305,31 +319,40 @@ export function fromSnapshot(
 
 export type EditMode = "monitoring" | "edit";
 
+export type LayerMove = "back" | "down" | "front" | "up";
+
+export interface CanvasEditorHandle {
+  fit: (items: PlacedItem[]) => void;
+  /** The map point in the middle of the screen. */
+  getCenter: () => { x: number; y: number };
+}
+
 export interface CanvasEditorProps {
+  ref?: Ref<CanvasEditorHandle>;
   readOnly?: boolean;
   placedItems: PlacedItem[];
   selectedItemId: string | null;
   /** Every item selected with the marquee or Shift, which Delete and dragging act on. */
   selectedItemIds: Set<string>;
-  onAddItem: (type: PlacedItemType, x: number, y: number) => void;
-  onUpdateItem: (id: string, patch: Partial<Pick<PlacedItem, "x" | "y" | "width" | "height">>) => void;
+  /** What each device is doing now, by device ID. Left out in Edit mode. */
+  statuses?: Record<string, DeviceStatus>;
+  /** Adds an item around a map point. */
+  onAddItem: (type: PlacedItemType, center: { x: number; y: number }) => void;
+  onDeleteItems: (ids: string[]) => void;
+  onHoverItem: (id: string | null) => void;
+  onHoverMove: (x: number, y: number) => void;
+  onMoveItems: (positions: Map<string, { x: number; y: number }>) => void;
+  onOpenDevice?: (id: string) => void;
+  onReorderItem: (id: string, move: LayerMove) => void;
   onSelectItem: (id: string | null) => void;
   onSelectItems: Dispatch<SetStateAction<Set<string>>>;
-  onOpenDevice?: (id: string) => void;
-  onHoverItem?: (id: string | null) => void;
-  onHoverMove?: (x: number, y: number) => void;
-  onMoveUp?: (id: string) => void;
-  onMoveDown?: (id: string) => void;
-  onMoveToFront?: (id: string) => void;
-  onMoveToBack?: (id: string) => void;
-  onDeleteItems?: (ids: string[]) => void;
+  onUpdateItem: (id: string, patch: Partial<Pick<PlacedItem, "x" | "y" | "width" | "height">>) => void;
 }
 
 export interface PropertiesPanelProps {
-  editMode: EditMode;
   placedItems: PlacedItem[];
   selectedItemId: string | null;
   onUpdateItem: (id: string, data: Partial<Pick<PlacedItem, "name" | "notes"> & { props: JsonObject }>) => void;
-  onUpdateLayout: (id: string, patch: Partial<Pick<PlacedItem, "width" | "height">>) => void;
+  onUpdateLayout: (id: string, patch: Partial<Pick<PlacedItem, "x" | "y" | "width" | "height">>) => void;
   onDeleteItem: (id: string) => void;
 }

@@ -1,6 +1,8 @@
 import type { ObjectDetectorResult } from "@mediapipe/tasks-vision";
 import { useEffect, useRef, useState } from "react";
 
+import { formatCount } from "#/lib/format";
+
 // ─── Props ───────────────────────────────────────────────────────────────────
 
 interface ObjectDetectionOverlayProps {
@@ -154,23 +156,18 @@ export function ObjectDetectionOverlay({ enabled, videoRef }: ObjectDetectionOve
     <>
       <canvas className="pointer-events-none absolute inset-0 z-10 size-full" ref={canvasRef} />
 
-      {enabled && status === "loading" && (
-        <div className="pointer-events-none absolute top-2 right-2 z-20 rounded bg-black/60 px-1.5 py-0.5">
-          <span className="text-[9px] text-white/70">Loading detector…</span>
-        </div>
-      )}
-
-      {enabled && status === "error" && (
-        <div className="pointer-events-none absolute top-2 right-2 z-20 rounded bg-black/60 px-1.5 py-0.5">
-          <span className="text-[9px] text-red-400">Detection unavailable — check video CORS/model access</span>
-        </div>
-      )}
-
-      {enabled && status === "ready" && (
-        <div className="pointer-events-none absolute top-2 right-2 z-20 rounded bg-black/60 px-1.5 py-0.5">
-          <span className="text-[9px] text-white/70">{detectionCount} objects</span>
-        </div>
-      )}
+      {enabled && status !== "idle" ? (
+        <span
+          className="pointer-events-none absolute top-2 right-2 z-20 bg-black/70 px-1.5 py-1 text-[11px] leading-none font-medium text-white"
+          role="status"
+        >
+          {status === "loading"
+            ? "Loading detection…"
+            : status === "error"
+              ? "Detection is unavailable for this video"
+              : formatCount(detectionCount, "object")}
+        </span>
+      ) : null}
     </>
   );
 }

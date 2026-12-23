@@ -1,18 +1,20 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { VideoIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { LoadFailed } from "#/components/load-failed";
 import Loading from "#/components/loading";
-import type { DeviceDetail } from "#/lib/functions/facility";
-import { getDevice } from "#/lib/functions/facility";
+import { usePageTitle } from "#/hooks/use-page-title";
+import { type DeviceDetail, getDevice } from "#/lib/functions/facility";
 
 import { CctvDeviceDetail } from "./-components/cctv-device";
-import { DeviceDetailLayout, DeviceDetailSidebar } from "./-components/device-details";
+import { DeviceShell, DeviceSidebar } from "./-components/device-details";
 import { SensorDeviceDetail } from "./-components/sensor-device";
+
+const REFRESH_INTERVAL_MS = 30_000;
 
 export const Route = createFileRoute("/(platform)/device/$id/")({
   component: Page,
+  head: () => ({ meta: [{ title: "Device | Facilix" }] }),
   validateSearch: (search: Record<string, unknown>): { tab?: string } => ({
     tab: typeof search.tab === "string" ? search.tab : undefined,
   }),
@@ -22,39 +24,45 @@ function Page() {
   const { id: deviceId } = Route.useParams();
   const [device, setDevice] = useState<DeviceDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    let cancelled = false;
+    let isCanceled = false;
 
     async function load() {
-      setLoading(true);
-      setError(null);
       try {
         const result = await getDevice({ data: { id: deviceId } });
-        if (!cancelled) setDevice(result);
-      } catch (err) {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : "Unable to load the device.");
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
+        if (isCanceled) return;
+        setDevice(result);
+        setError(null);
+      } catch (error) {
+        if (!isCanceled) setError(error instanceof Error ? error.message : "Unable to load the device.");
       }
     }
 
-    load();
+    void load();
+    // The status follows the device while someone can see it. A failed refresh keeps what is on screen.
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") void load();
+    }, REFRESH_INTERVAL_MS);
     return () => {
-      cancelled = true;
+      isCanceled = true;
+      clearInterval(timer);
     };
   }, [deviceId, attempt]);
 
-  if (loading) return <Loading />;
-  if (error || !device) {
+  const isCurrent = device?.id === deviceId;
+  usePageTitle(isCurrent ? device.name : undefined);
+
+  if (!isCurrent) {
+    if (!error) return <Loading />;
     return (
       <LoadFailed
-        message={error ?? "The device does not exist."}
-        onRetry={() => setAttempt((value) => value + 1)}
+        message={error}
+        onRetry={() => {
+          setError(null);
+          setAttempt((value) => value + 1);
+        }}
         title="Device Unavailable"
       />
     );
@@ -66,20 +74,15 @@ function Page() {
     case "Sensor":
       return <SensorDeviceDetail device={device} />;
     default:
-      return <GenericDeviceDetail device={device} />;
+      return (
+        <DeviceShell device={device}>
+          <div className="mx-auto w-full max-w-2xl">
+            <p className="mb-4 text-sm text-muted-foreground">
+              This {device.type.toLowerCase()} is only drawn on the map. Nothing is measured or recorded for it.
+            </p>
+            <DeviceSidebar device={device} />
+          </div>
+        </DeviceShell>
+      );
   }
-}
-
-/** Fallback for other device types (Signal, Marker, Zone). */
-function GenericDeviceDetail({ device }: { device: DeviceDetail }) {
-  return (
-    <DeviceDetailLayout device={device} sidebar={<DeviceDetailSidebar device={device} />}>
-      <div className="flex h-full items-center justify-center rounded-none border border-border bg-muted/20">
-        <div className="flex flex-col items-center gap-2">
-          <VideoIcon className="size-6 text-muted-foreground/30" />
-          <span className="text-[11px] text-muted-foreground">There is no detail view for {device.type} devices.</span>
-        </div>
-      </div>
-    </DeviceDetailLayout>
-  );
 }

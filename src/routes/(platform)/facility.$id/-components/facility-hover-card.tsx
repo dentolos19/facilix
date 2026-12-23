@@ -1,88 +1,63 @@
-"use client";
+import { type RefObject, useLayoutEffect, useRef } from "react";
 
-import { useCallback, useEffect, useRef } from "react";
-
-import { getFacilityHoverDetails } from "#/routes/(platform)/facility.$id/-helpers/hover-details";
+import { DeviceStatusBadge } from "#/components/status-indicator";
+import { formatCount, formatLabel } from "#/lib/format";
+import type { DeviceStatus } from "#/lib/monitoring/device-status";
+import { isMonitored } from "#/lib/monitoring/health";
 import type { PlacedItem } from "#/routes/(platform)/facility.$id/-helpers/types";
+import { getZoneTypeConfig } from "#/routes/(platform)/facility.$id/-helpers/zone-types";
+
+const POINTER_GAP = 12;
+const EDGE_MARGIN = 8;
 
 interface FacilityHoverCardProps {
-  item: PlacedItem | null;
+  containerRef: RefObject<HTMLElement | null>;
+  item: PlacedItem;
+  items: PlacedItem[];
+  /** Left out in Edit mode, where nothing is monitored. */
+  status?: DeviceStatus;
   x: number;
   y: number;
-  containerRef: React.RefObject<HTMLElement | null>;
 }
 
-export function FacilityHoverCard({ item, x, y, containerRef }: FacilityHoverCardProps) {
+/** Names what the pointer is on, beside the pointer and always inside the map. */
+export function FacilityHoverCard({ containerRef, item, items, status, x, y }: FacilityHoverCardProps) {
   const cardRef = useRef<HTMLDivElement>(null);
 
-  const clampPosition = useCallback(
-    (cx: number, cy: number) => {
-      const card = cardRef.current;
-      const container = containerRef.current;
-      if (!card || !container) return { x: cx, y: cy };
-
-      const containerRect = container.getBoundingClientRect();
-      const cardW = card.offsetWidth;
-      const cardH = card.offsetHeight;
-      const margin = 8;
-
-      let px = cx + 12;
-      let py = cy + 12;
-
-      if (px + cardW > containerRect.right - margin) {
-        px = cx - cardW - 12;
-      }
-      if (py + cardH > containerRect.bottom - margin) {
-        py = cy - cardH - 12;
-      }
-      if (px < containerRect.left + margin) {
-        px = containerRect.left + margin;
-      }
-      if (py < containerRect.top + margin) {
-        py = containerRect.top + margin;
-      }
-
-      return { x: px - containerRect.left, y: py - containerRect.top };
-    },
-    [containerRef],
-  );
-
-  useEffect(() => {
-    const clamped = clampPosition(x, y);
+  useLayoutEffect(() => {
     const card = cardRef.current;
-    if (!card) return;
-    card.style.left = `${clamped.x}px`;
-    card.style.top = `${clamped.y}px`;
-  }, [x, y, clampPosition]);
-
-  if (!item) return null;
-
-  const details = getFacilityHoverDetails(item);
+    const area = containerRef.current?.getBoundingClientRect();
+    if (!card || !area) return;
+    const place = (pointer: number, size: number, start: number, end: number) => {
+      const after = pointer + POINTER_GAP;
+      const before = pointer - size - POINTER_GAP;
+      return Math.max(start + EDGE_MARGIN, after + size > end - EDGE_MARGIN ? before : after) - start;
+    };
+    card.style.left = `${place(x, card.offsetWidth, area.left, area.right)}px`;
+    card.style.top = `${place(y, card.offsetHeight, area.top, area.bottom)}px`;
+  }, [containerRef, item, status, x, y]);
 
   return (
     <div
-      className="pointer-events-none absolute z-40 max-w-[260px] min-w-[180px] rounded-none border border-border bg-background p-2.5 shadow-md"
+      aria-hidden
+      className="pointer-events-none absolute z-40 flex max-w-64 flex-col items-start gap-1.5 border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-md"
       ref={cardRef}
-      style={{
-        left: x,
-        top: y,
-        opacity: item ? 1 : 0,
-      }}
     >
-      <div className="flex flex-col gap-1">
-        <div className="flex items-center justify-between gap-2">
-          <span className="truncate text-xs font-medium text-foreground">{details.name}</span>
-          <span className="shrink-0 text-[10px] text-muted-foreground">{details.subtitle}</span>
-        </div>
-        <div className="flex flex-col gap-0.5">
-          {details.rows.map((row) => (
-            <div className="flex items-center justify-between gap-2" key={row.label}>
-              <span className="shrink-0 text-[10px] text-muted-foreground">{row.label}</span>
-              <span className="truncate text-right text-[10px] text-foreground/70">{row.value}</span>
-            </div>
-          ))}
-        </div>
+      <div>
+        <p className="font-medium wrap-anywhere">{item.name || item.type}</p>
+        <p className="text-muted-foreground">{describe(item, items)}</p>
       </div>
+      {status && isMonitored(item.type) ? <DeviceStatusBadge status={status} /> : null}
     </div>
   );
+}
+
+function describe(item: PlacedItem, items: PlacedItem[]): string {
+  if (item.type === "Zone") {
+    const count = items.filter((device) => device.zoneId === item.id).length;
+    return `${getZoneTypeConfig(item.props.zoneType).label} zone, ${formatCount(count, "device")}`;
+  }
+  const kind = item.type === "Sensor" ? `${formatLabel(String(item.props.sensorType ?? ""))} Sensor`.trim() : item.type;
+  const zone = item.zoneId ? items.find((candidate) => candidate.id === item.zoneId) : null;
+  return zone?.name ? `${kind} in ${zone.name}` : kind;
 }

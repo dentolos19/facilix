@@ -1,710 +1,383 @@
 import {
   MaximizeIcon,
-  MinimizeIcon,
   PauseIcon,
   PlayIcon,
+  RotateCcwIcon,
   SkipBackIcon,
   SkipForwardIcon,
-  VideoIcon,
+  VideoOffIcon,
   Volume2Icon,
   VolumeXIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
+import { severityStyle, StatusIcon } from "#/components/status-indicator";
 import { Button } from "#/components/ui/button";
-import { ScrollArea } from "#/components/ui/scroll-area";
-import type { RecordingRow, VideoFrameRow } from "#/lib/functions/recordings";
+import { Spinner } from "#/components/ui/spinner";
+import { formatCount, formatDuration, formatExact, formatLabel, formatMoment } from "#/lib/format";
+import type { VideoFrameRow } from "#/lib/functions/recordings";
 import { cn } from "#/lib/utils";
+import { toggleFullscreen } from "#/routes/(platform)/facility.$id/-components/cctv-player";
 
-import { getDetectionRect } from "./detection-frame-utils";
-
-// ─── Types ──────────────────────────────────────────────────────────────────
-
-interface PlaybackPlayerProps {
-  recordings: RecordingRow[];
-  detections?: VideoFrameRow[];
-  className?: string;
-}
+import { describeDetections, framesOf, locate, type Segment } from "../-helpers/timeline";
+import { DetectionFrame } from "./detection-frame";
+import { DeviceColumns, SidebarSection } from "./device-details";
 
 type PlayerState = "loading" | "playing" | "paused" | "error" | "ended";
 
-/** A segment in the combined timeline. */
-interface Segment {
-  recording: RecordingRow;
-  /** Start position in the combined timeline (seconds). */
-  combinedStart: number;
-  /** End position in the combined timeline (seconds). */
-  combinedEnd: number;
-  /** Duration of this segment in seconds. */
-  duration: number;
+const SPEEDS = [0.5, 1, 1.5, 2];
+const SKIP_SEC = 10;
+
+/** A position as a clock, such as "4:05" and "1:04:05". */
+function formatClock(position: number): string {
+  const total = Math.floor(position);
+  const parts = [Math.floor(total / 3600), Math.floor((total % 3600) / 60), total % 60];
+  const [first, ...rest] = parts[0] > 0 ? parts : parts.slice(1);
+  return [first, ...rest.map((part) => String(part).padStart(2, "0"))].join(":");
 }
 
-// ─── Helpers ────────────────────────────────────────────────────────────────
-
-const SPEED_OPTIONS = [0.5, 1, 1.5, 2] as const;
-
-function formatTime(totalSeconds: number) {
-  const h = Math.floor(totalSeconds / 3600);
-  const m = Math.floor((totalSeconds % 3600) / 60);
-  const s = Math.floor(totalSeconds % 60);
-  if (h > 0) {
-    return `${h}:${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
-  }
-  return `${m}:${s.toString().padStart(2, "0")}`;
-}
-
-function formatTimestamp(date: Date) {
-  return new Date(date).toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  });
-}
-
-// ─── Main Component ─────────────────────────────────────────────────────────
-
-export function PlaybackPlayer({ recordings, detections = [], className }: PlaybackPlayerProps) {
+/** Plays a camera's recordings as one timeline, starting with the newest. */
+export function PlaybackPlayer({ frames, segments }: { frames: VideoFrameRow[]; segments: Segment[] }) {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const seekRef = useRef<HTMLDivElement>(null);
-  /** Where to start in a segment that is still loading. */
+  const frameRef = useRef<HTMLDivElement>(null);
+  /** Where to start in a recording that is still loading. */
   const pendingOffsetRef = useRef<number | null>(null);
 
-  const [playerState, setPlayerState] = useState<PlayerState>("loading");
-  const [currentSegmentIdx, setCurrentSegmentIdx] = useState(0);
-  const [currentTime, setCurrentTime] = useState(0);
+  const [state, setState] = useState<PlayerState>("loading");
+  const [index, setIndex] = useState(segments.length - 1);
+  const [position, setPosition] = useState(segments[segments.length - 1].start);
   const [isMuted, setIsMuted] = useState(false);
-  const [playbackRate, setPlaybackRate] = useState<number>(1);
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  const [isSeeking, setIsSeeking] = useState(false);
+  const [speed, setSpeed] = useState(1);
 
-  // ── Segment mapping ──────────────────────────────────────────────────────
-
-  const segments: Segment[] = useMemo(() => {
-    const sorted = [...recordings]
-      .filter((r) => r.durationSec && r.durationSec > 0)
-      .sort((a, b) => new Date(a.startedAt).getTime() - new Date(b.startedAt).getTime());
-
-    return sorted.reduce<Segment[]>((result, rec) => {
-      const combinedStart = result.at(-1)?.combinedEnd ?? 0;
-      const duration = rec.durationSec ?? 10;
-      return [
-        ...result,
-        {
-          recording: rec,
-          combinedStart,
-          combinedEnd: combinedStart + duration,
-          duration,
-        },
-      ];
-    }, []);
-  }, [recordings]);
-
-  const totalDuration = useMemo(() => segments.reduce((sum, s) => sum + s.duration, 0), [segments]);
-
-  const currentSegment = segments[currentSegmentIdx] ?? null;
-
-  /** Map combined time → { segment index, offset within segment }. */
-  const combinedToSegment = useCallback(
-    (t: number) => {
-      for (let i = 0; i < segments.length; i++) {
-        if (t < segments[i].combinedEnd || i === segments.length - 1) {
-          return { idx: i, offset: Math.max(0, t - segments[i].combinedStart) };
-        }
-      }
-      return { idx: 0, offset: 0 };
-    },
-    [segments],
-  );
-
-  // ── Video source ─────────────────────────────────────────────────────────
-
-  const videoSrc = useMemo(() => {
-    if (!currentSegment) return "";
-    return `/assets/${encodeURIComponent(currentSegment.recording.assetId)}`;
-  }, [currentSegment]);
-
-  // ── Sync video element with state ────────────────────────────────────────
+  const segment = segments[index];
+  const { recording } = segment;
+  const total = segments[segments.length - 1].end;
+  const isPlaying = state === "playing";
 
   useEffect(() => {
     const video = videoRef.current;
-    if (!video || !videoSrc) return;
-    video.src = videoSrc;
+    if (!video) return;
+    setState("loading");
+    video.src = `/assets/${encodeURIComponent(recording.assetId)}`;
     video.load();
-    // The browser may refuse to start without a click; the player then stays paused.
+    // The browser may refuse to start without a click. The player then stays paused.
     video.play().catch(() => {});
-    // Two segments of a simulated camera can share one file, so a new segment loads again even when the source is equal.
-  }, [currentSegment?.recording.id, videoSrc]);
-
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
-    video.playbackRate = playbackRate;
-  }, [playbackRate]);
-
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
-    video.volume = 1;
-    video.muted = isMuted;
-  }, [isMuted]);
-
-  // ── Video event listeners ────────────────────────────────────────────────
-
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
-
-    const onTimeUpdate = () => {
-      if (isSeeking) return;
-      const seg = segments[currentSegmentIdx];
-      if (!seg) return;
-      setCurrentTime(seg.combinedStart + video.currentTime);
-    };
-
-    const onLoadedMetadata = () => {
-      if (pendingOffsetRef.current !== null) video.currentTime = pendingOffsetRef.current;
-      pendingOffsetRef.current = null;
-      video.playbackRate = playbackRate;
-    };
-    const onWaiting = () => setPlayerState("loading");
-    const onPlaying = () => setPlayerState("playing");
-    const onPause = () => {
-      if (!video.ended) setPlayerState("paused");
-    };
-
-    const onEnded = () => {
-      // Advance to next segment
-      if (currentSegmentIdx < segments.length - 1) {
-        setCurrentSegmentIdx((i) => i + 1);
-      } else {
-        setPlayerState("ended");
-      }
-    };
-
-    const onError = () => setPlayerState("error");
-    const onCanPlay = () => setPlayerState(video.paused ? "paused" : "playing");
-
-    video.addEventListener("timeupdate", onTimeUpdate);
-    video.addEventListener("loadedmetadata", onLoadedMetadata);
-    video.addEventListener("pause", onPause);
-    video.addEventListener("waiting", onWaiting);
-    video.addEventListener("playing", onPlaying);
-    video.addEventListener("ended", onEnded);
-    video.addEventListener("error", onError);
-    video.addEventListener("canplay", onCanPlay);
-
-    return () => {
-      video.removeEventListener("timeupdate", onTimeUpdate);
-      video.removeEventListener("loadedmetadata", onLoadedMetadata);
-      video.removeEventListener("pause", onPause);
-      video.removeEventListener("waiting", onWaiting);
-      video.removeEventListener("playing", onPlaying);
-      video.removeEventListener("ended", onEnded);
-      video.removeEventListener("error", onError);
-      video.removeEventListener("canplay", onCanPlay);
-    };
-  }, [currentSegmentIdx, segments, isSeeking, playbackRate]);
-
-  // ── Controls ──────────────────────────────────────────────────────────────
+    // Two recordings of a simulated camera can share one file, so each recording loads again.
+  }, [recording.assetId, recording.id]);
 
   const seekTo = useCallback(
-    (combinedTime: number) => {
+    (target: number) => {
       const video = videoRef.current;
       if (!video) return;
-      const { idx, offset } = combinedToSegment(combinedTime);
-      setCurrentTime(combinedTime);
-      if (idx !== currentSegmentIdx) {
+      const next = Math.min(Math.max(0, target), total);
+      const { index: nextIndex, offset } = locate(segments, next);
+      setPosition(next);
+      if (nextIndex !== index) {
         pendingOffsetRef.current = offset;
-        setCurrentSegmentIdx(idx);
+        setIndex(nextIndex);
       } else if (video.readyState === HTMLMediaElement.HAVE_NOTHING) {
         pendingOffsetRef.current = offset;
       } else {
         video.currentTime = offset;
-        if (playerState === "ended") video.play().catch(() => {});
+        if (state === "ended") video.play().catch(() => {});
       }
     },
-    [combinedToSegment, currentSegmentIdx, playerState],
+    [index, segments, state, total],
   );
 
   const togglePlay = useCallback(() => {
     const video = videoRef.current;
     if (!video) return;
-    if (playerState === "ended") seekTo(0);
+    if (state === "ended") seekTo(segment.start);
     else if (video.paused) video.play().catch(() => {});
     else video.pause();
-  }, [playerState, seekTo]);
+  }, [seekTo, segment.start, state]);
 
-  const skipForward = useCallback(() => {
-    seekTo(Math.min(currentTime + 10, totalDuration));
-  }, [currentTime, totalDuration, seekTo]);
-
-  const skipBack = useCallback(() => {
-    seekTo(Math.max(currentTime - 10, 0));
-  }, [currentTime, seekTo]);
-
-  const cycleSpeed = useCallback(() => {
-    setPlaybackRate((prev) => {
-      const idx = SPEED_OPTIONS.indexOf(prev as (typeof SPEED_OPTIONS)[number]);
-      return SPEED_OPTIONS[(idx + 1) % SPEED_OPTIONS.length];
-    });
-  }, []);
-
-  const toggleMute = useCallback(() => {
-    setIsMuted((m) => !m);
-  }, []);
-
-  const toggleFullscreen = useCallback(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    if (document.fullscreenElement) {
-      document.exitFullscreen();
-    } else {
-      el.requestFullscreen();
-    }
-  }, []);
+  const enterFullscreen = () => toggleFullscreen(frameRef.current, videoRef.current);
 
   useEffect(() => {
-    const onFsChange = () => setIsFullscreen(!!document.fullscreenElement);
-    document.addEventListener("fullscreenchange", onFsChange);
-    return () => document.removeEventListener("fullscreenchange", onFsChange);
-  }, []);
-
-  // ── Keyboard shortcuts ───────────────────────────────────────────────────
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || e.target instanceof HTMLInputElement) return;
-      // A focused button already handles Space itself.
-      if (e.key === " " && e.target instanceof HTMLButtonElement) return;
-      switch (e.key) {
-        case " ":
-        case "k":
-          e.preventDefault();
-          togglePlay();
-          break;
-        case "ArrowLeft":
-          e.preventDefault();
-          skipBack();
-          break;
-        case "ArrowRight":
-          e.preventDefault();
-          skipForward();
-          break;
-        case "f":
-          e.preventDefault();
-          toggleFullscreen();
-          break;
-        case "m":
-          e.preventDefault();
-          toggleMute();
-          break;
+    const onKeyDown = (event: KeyboardEvent) => {
+      const { target } = event;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (target instanceof HTMLElement && target.closest("input, textarea, select, [role=tablist], [role=dialog]")) {
+        return;
       }
+      // A focused button already handles Space itself.
+      if (event.key === " " && target instanceof HTMLButtonElement) return;
+      const actions: Record<string, () => void> = {
+        " ": togglePlay,
+        ArrowLeft: () => seekTo(position - SKIP_SEC),
+        ArrowRight: () => seekTo(position + SKIP_SEC),
+        f: () => toggleFullscreen(frameRef.current, videoRef.current),
+        k: togglePlay,
+        m: () => setIsMuted((value) => !value),
+      };
+      const action = actions[event.key];
+      if (!action) return;
+      event.preventDefault();
+      action();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [togglePlay, skipBack, skipForward, toggleFullscreen, toggleMute]);
-
-  // ── Seek bar interaction ─────────────────────────────────────────────────
-
-  const handleSeekBarInteraction = useCallback(
-    (clientX: number) => {
-      const bar = seekRef.current;
-      if (!bar || totalDuration === 0) return;
-      const rect = bar.getBoundingClientRect();
-      const pct = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-      seekTo(pct * totalDuration);
-    },
-    [totalDuration, seekTo],
-  );
-
-  const progressPct = totalDuration > 0 ? (currentTime / totalDuration) * 100 : 0;
-
-  // ── Empty state ──────────────────────────────────────────────────────────
-
-  if (segments.length === 0) {
-    return (
-      <div className={cn("flex h-full min-h-0 flex-col items-center justify-center gap-3", className)}>
-        <VideoIcon className="size-8 text-muted-foreground/30" />
-        <p className="text-[11px] text-muted-foreground">No playable recordings.</p>
-      </div>
-    );
-  }
-
-  // ── Render ───────────────────────────────────────────────────────────────
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [position, seekTo, togglePlay]);
 
   return (
-    <div
-      className={cn(
-        "flex h-full min-h-0 flex-col gap-3 overflow-y-auto bg-background md:flex-row md:overflow-hidden",
-        className,
-      )}
-      ref={containerRef}
+    <DeviceColumns
+      aside={
+        <div className="divide-y border bg-card">
+          <RecordingList currentIndex={index} onSelect={(next) => seekTo(segments[next].start)} segments={segments} />
+          <RecordingDetails frames={frames} onSeek={(offset) => seekTo(segment.start + offset)} segment={segment} />
+        </div>
+      }
     >
-      {/* ─ Left: Video + Controls ──────────────────────────────────────── */}
-      <div className="flex min-w-0 shrink-0 flex-col gap-3 md:min-h-0 md:flex-1">
-        {/* Video area */}
-        <div className="relative aspect-video overflow-hidden rounded-none border border-border bg-muted/40 md:aspect-auto md:min-h-0 md:flex-1">
+      <div className="flex flex-col border bg-card" ref={frameRef}>
+        <div className="relative aspect-video max-h-[calc(100dvh-18rem)] min-h-48 w-full bg-black in-[:fullscreen]:max-h-none in-[:fullscreen]:min-h-0 in-[:fullscreen]:flex-1">
           <video
+            aria-label="Recording"
             className="size-full object-contain"
             crossOrigin="anonymous"
+            muted={isMuted}
+            onCanPlay={({ currentTarget: video }) => setState(video.paused ? "paused" : "playing")}
             onClick={togglePlay}
+            onEnded={() => {
+              if (index < segments.length - 1) setIndex(index + 1);
+              else setState("ended");
+            }}
+            onError={() => setState("error")}
+            onLoadedMetadata={({ currentTarget: video }) => {
+              if (pendingOffsetRef.current !== null) video.currentTime = pendingOffsetRef.current;
+              pendingOffsetRef.current = null;
+              video.playbackRate = speed;
+            }}
+            onPause={({ currentTarget: video }) => {
+              if (!video.ended) setState("paused");
+            }}
+            onPlaying={() => setState("playing")}
+            onTimeUpdate={({ currentTarget: video }) => {
+              if (pendingOffsetRef.current === null) setPosition(segment.start + video.currentTime);
+            }}
+            onWaiting={() => setState("loading")}
             playsInline
             preload="metadata"
             ref={videoRef}
           />
-
-          {/* Recorded time overlay */}
-          {currentSegment && (
-            <div className="pointer-events-none absolute top-2 left-2 z-10 rounded-none border border-border bg-background/80 px-2 py-1 font-mono text-[10px] text-foreground/70 tabular-nums backdrop-blur-sm">
-              {formatTimestamp(
-                new Date(
-                  new Date(currentSegment.recording.startedAt).getTime() +
-                    (currentTime - currentSegment.combinedStart) * 1000,
-                ),
-              )}
+          <time className="pointer-events-none absolute top-2 left-2 bg-black/70 px-2 py-1 font-mono text-xs text-white tabular-nums">
+            {formatExact(new Date(recording.startedAt).getTime() + (position - segment.start) * 1000)}
+          </time>
+          {state === "loading" ? (
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-white">
+              <Spinner className="size-6" />
             </div>
-          )}
-
-          {/* Loading overlay */}
-          {playerState === "loading" && (
-            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-muted/80">
-              <div className="size-5 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-muted-foreground" />
-              <span className="text-[11px] text-muted-foreground">Loading segment…</span>
+          ) : null}
+          {state === "error" ? (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-muted text-xs text-muted-foreground">
+              <VideoOffIcon aria-hidden className="size-5" />
+              This recording is unavailable. Choose another one.
             </div>
-          )}
-
-          {/* Error overlay */}
-          {playerState === "error" && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-muted/80">
-              <VideoIcon className="size-6 text-muted-foreground/40" />
-              <span className="text-[11px] text-muted-foreground">This recording is unavailable.</span>
-            </div>
-          )}
-
-          {/* Ended overlay */}
-          {playerState === "ended" && (
-            <button
-              className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-muted/80 transition-colors hover:bg-muted/60"
-              onClick={togglePlay}
-              type="button"
-            >
-              <PlayIcon className="size-8 text-muted-foreground" />
-              <span className="text-[11px] text-muted-foreground">Playback finished. Click to replay.</span>
-            </button>
-          )}
+          ) : null}
         </div>
 
-        {/* Custom controls bar */}
-        <div className="flex shrink-0 flex-col gap-2 rounded-none border border-border bg-muted/20 p-2">
-          {/* Seek bar */}
-          <div className="group relative flex items-center">
-            <div
-              aria-label="Playback position"
-              aria-valuemax={Math.round(totalDuration)}
-              aria-valuemin={0}
-              aria-valuenow={Math.round(currentTime)}
-              aria-valuetext={formatTime(currentTime)}
-              className="relative h-1.5 w-full cursor-pointer touch-none rounded-full bg-muted transition-colors outline-none group-hover:h-2 after:absolute after:inset-x-0 after:-inset-y-3 focus-visible:ring-2 focus-visible:ring-ring"
-              onPointerDown={(event) => {
-                event.currentTarget.setPointerCapture(event.pointerId);
-                setIsSeeking(true);
-                handleSeekBarInteraction(event.clientX);
-              }}
-              onPointerMove={(event) => {
-                if (event.currentTarget.hasPointerCapture(event.pointerId)) handleSeekBarInteraction(event.clientX);
-              }}
-              onLostPointerCapture={() => setIsSeeking(false)}
-              ref={seekRef}
-              role="slider"
-              tabIndex={0}
-            >
-              {/* Segment dividers */}
-              {segments.map((seg, i) => {
-                if (i === 0) return null;
-                const pct = (seg.combinedStart / totalDuration) * 100;
-                return (
-                  <div
-                    className="absolute top-0 z-10 h-full w-px bg-foreground/20"
-                    key={seg.recording.id}
-                    style={{ left: `${pct}%` }}
-                  />
-                );
-              })}
-
-              {/* Progress fill */}
-              <div
-                className="absolute top-0 h-full rounded-full bg-foreground/60 transition-[width] duration-75"
-                style={{ width: `${progressPct}%` }}
-              />
-
-              {/* Playhead */}
-              <div
-                className="absolute top-1/2 z-20 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-foreground opacity-0 transition-opacity group-hover:opacity-100"
-                style={{ left: `${progressPct}%` }}
-              />
-            </div>
-          </div>
-
-          {/* Buttons row */}
-          <div className="flex flex-wrap items-center gap-1">
-            {/* Play / Pause */}
-            <Button
-              aria-label={playerState === "playing" ? "Pause (Space)" : "Play (Space)"}
-              onClick={togglePlay}
-              size="icon-sm"
-              title={playerState === "playing" ? "Pause (Space)" : "Play (Space)"}
-              variant="ghost"
-            >
-              {playerState === "playing" ? <PauseIcon className="size-3.5" /> : <PlayIcon />}
-            </Button>
-
-            {/* Skip back 10s */}
-            <Button aria-label="Back 10s (←)" onClick={skipBack} size="icon-sm" title="Back 10s (←)" variant="ghost">
-              <SkipBackIcon className="size-3.5" />
-            </Button>
-
-            {/* Skip forward 10s */}
-            <Button
-              aria-label="Forward 10s (→)"
-              onClick={skipForward}
-              size="icon-sm"
-              title="Forward 10s (→)"
-              variant="ghost"
-            >
-              <SkipForwardIcon className="size-3.5" />
-            </Button>
-
-            {/* Time display */}
-            <span className="ml-1 font-mono text-[10px] text-foreground/60 tabular-nums">
-              {formatTime(currentTime)} / {formatTime(totalDuration)}
+        <div className="flex flex-col gap-1 border-t px-2 py-2 sm:px-3">
+          <div className="flex items-center gap-3">
+            <input
+              aria-label="Position"
+              aria-valuetext={`${formatClock(position)} of ${formatClock(total)}`}
+              className="h-6 min-w-0 flex-1 cursor-pointer accent-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11"
+              max={Math.ceil(total)}
+              min={0}
+              onChange={(event) => seekTo(event.target.valueAsNumber)}
+              step={1}
+              type="range"
+              value={Math.round(position)}
+            />
+            <span className="font-mono text-xs text-muted-foreground tabular-nums">
+              {formatClock(position)} / {formatClock(total)}
             </span>
-
-            {/* Spacer */}
-            <div className="flex-1" />
-
-            {/* Current segment info */}
-            {currentSegment && (
-              <span className="mr-2 text-[9px] text-muted-foreground">
-                {formatTimestamp(currentSegment.recording.startedAt)}
-                {currentSegment.recording.endedAt ? ` – ${formatTimestamp(currentSegment.recording.endedAt)}` : ""}
-              </span>
-            )}
-
-            {/* Speed */}
+          </div>
+          <div className="flex items-center gap-0 sm:gap-1">
             <Button
-              aria-label="Playback speed"
-              onClick={cycleSpeed}
-              size="icon-sm"
-              title="Playback speed"
+              aria-label={isPlaying ? "Pause" : state === "ended" ? "Play again" : "Play"}
+              onClick={togglePlay}
+              size="icon"
+              title={isPlaying ? "Pause (Space)" : "Play (Space)"}
               variant="ghost"
             >
-              {playbackRate}×
+              {isPlaying ? <PauseIcon /> : state === "ended" ? <RotateCcwIcon /> : <PlayIcon />}
             </Button>
-
-            {/* Volume */}
             <Button
-              aria-label={isMuted ? "Unmute (M)" : "Mute (M)"}
-              onClick={toggleMute}
-              size="icon-sm"
+              aria-label={`Back ${SKIP_SEC} seconds`}
+              onClick={() => seekTo(position - SKIP_SEC)}
+              size="icon"
+              title={`Back ${SKIP_SEC} seconds (←)`}
+              variant="ghost"
+            >
+              <SkipBackIcon />
+            </Button>
+            <Button
+              aria-label={`Forward ${SKIP_SEC} seconds`}
+              onClick={() => seekTo(position + SKIP_SEC)}
+              size="icon"
+              title={`Forward ${SKIP_SEC} seconds (→)`}
+              variant="ghost"
+            >
+              <SkipForwardIcon />
+            </Button>
+            <span className="flex-1" />
+            <Button
+              aria-label={`Speed: ${speed} times`}
+              className="font-mono"
+              onClick={() => {
+                const next = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
+                if (videoRef.current) videoRef.current.playbackRate = next;
+                setSpeed(next);
+              }}
+              title="Speed"
+              variant="ghost"
+            >
+              {speed}×
+            </Button>
+            <Button
+              aria-label={isMuted ? "Unmute" : "Mute"}
+              onClick={() => setIsMuted(!isMuted)}
+              size="icon"
               title={isMuted ? "Unmute (M)" : "Mute (M)"}
               variant="ghost"
             >
-              {isMuted ? <VolumeXIcon className="size-3.5" /> : <Volume2Icon className="size-3.5" />}
+              {isMuted ? <VolumeXIcon /> : <Volume2Icon />}
             </Button>
-
-            {/* Fullscreen */}
             <Button
-              aria-label={isFullscreen ? "Exit fullscreen (F)" : "Fullscreen (F)"}
-              onClick={toggleFullscreen}
-              size="icon-sm"
-              title={isFullscreen ? "Exit fullscreen (F)" : "Fullscreen (F)"}
+              aria-label="Full screen"
+              onClick={enterFullscreen}
+              size="icon"
+              title="Full screen (F)"
               variant="ghost"
             >
-              {isFullscreen ? <MinimizeIcon className="size-3.5" /> : <MaximizeIcon className="size-3.5" />}
+              <MaximizeIcon />
             </Button>
           </div>
         </div>
       </div>
-
-      {/* ─ Right: Analysis panels ──────────────────────────────────────── */}
-      {currentSegment && (
-        <aside className="flex shrink-0 flex-col md:min-h-0 md:w-72 md:overflow-hidden">
-          <AnalysisPanel detections={detections} segment={currentSegment} />
-        </aside>
-      )}
-    </div>
+    </DeviceColumns>
   );
 }
 
-// ─── Analysis Panel ─────────────────────────────────────────────────────────
+function RecordingList({
+  currentIndex,
+  onSelect,
+  segments,
+}: {
+  currentIndex: number;
+  onSelect: (index: number) => void;
+  segments: Segment[];
+}) {
+  const listRef = useRef<HTMLUListElement>(null);
 
-function AnalysisPanel({ segment, detections }: { segment: Segment; detections: VideoFrameRow[] }) {
-  const data = segment.recording.data ?? {};
-  const sceneSummary = data.sceneSummary ?? null;
-  const detectionCounts = data.detectionCounts ?? {};
-
-  const counts = Object.entries(detectionCounts)
-    .filter(([key]) => !key.startsWith("__"))
-    .sort(([, a], [, b]) => b - a);
-
-  // Shared workflows fan out lightweight rows per plugin. Collapse rows that
-  // point at the same frame so playback does not show duplicates.
-  const segmentDetections = useMemo(() => {
-    const byFrame = new Map<string, VideoFrameRow>();
-    for (const row of detections) {
-      if (row.segmentId !== segment.recording.id) continue;
-      const existing = byFrame.get(row.assetId);
-      if (!existing) {
-        byFrame.set(row.assetId, row);
-        continue;
-      }
-      const seen = new Set(
-        existing.detections.map(
-          (item) => `${item.label}:${item.frameIndex ?? ""}:${item.prediction?.detectionId ?? ""}:${item.confidence}`,
-        ),
-      );
-      const additions = row.detections.filter(
-        (item) =>
-          !seen.has(`${item.label}:${item.frameIndex ?? ""}:${item.prediction?.detectionId ?? ""}:${item.confidence}`),
-      );
-      if (additions.length > 0) {
-        byFrame.set(row.assetId, {
-          ...existing,
-          detections: [...existing.detections, ...additions],
-        });
-      }
+  // Playback moves through the recordings by itself, so the list keeps the current one in view.
+  useEffect(() => {
+    const list = listRef.current;
+    const item = list?.querySelector<HTMLElement>("[aria-current=true]");
+    if (!list || !item) return;
+    const { offsetHeight, offsetTop } = item;
+    if (offsetTop < list.scrollTop) list.scrollTop = offsetTop;
+    else if (offsetTop + offsetHeight > list.scrollTop + list.clientHeight) {
+      list.scrollTop = offsetTop + offsetHeight - list.clientHeight;
     }
-    return [...byFrame.values()];
-  }, [detections, segment.recording.id]);
+  }, [currentIndex]);
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 overflow-hidden">
-      {/* Detection summary */}
-      <div className="shrink-0 rounded-none border border-border bg-muted/20 p-3">
-        <h3 className="mb-2 font-heading text-[10px] font-medium tracking-wider text-muted-foreground uppercase">
-          Detections
-        </h3>
-        {counts.length === 0 ? (
-          <p className="text-[11px] text-muted-foreground">No detections for this segment.</p>
-        ) : (
-          <div className="flex flex-col gap-1.5">
-            {counts.map(([label, count]) => {
-              const total = counts.reduce((sum, [, c]) => sum + c, 0);
-              const pct = total > 0 ? Math.round((count / total) * 100) : 0;
-              return (
-                <div
-                  className="flex items-center justify-between rounded-none border border-border bg-background px-2.5 py-1.5"
-                  key={label}
+    <section>
+      <h2 className="flex items-baseline justify-between p-4 pb-3 font-heading text-sm font-medium">
+        Recordings
+        <span className="font-sans text-xs font-normal text-muted-foreground tabular-nums">{segments.length}</span>
+      </h2>
+      <ul className="relative max-h-56 divide-y overflow-y-auto border-t" ref={listRef}>
+        {segments
+          .map(({ duration, recording }, index) => {
+            const alert =
+              recording.data?.alerts?.find(({ severity }) => severity === "error") ?? recording.data?.alerts?.[0];
+            const isCurrent = index === currentIndex;
+            return (
+              <li key={recording.id}>
+                <button
+                  aria-current={isCurrent}
+                  className={cn(
+                    "flex min-h-10 w-full items-center gap-2 px-4 text-left text-xs outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:min-h-11",
+                    isCurrent && "bg-accent font-medium",
+                  )}
+                  onClick={() => onSelect(index)}
+                  type="button"
                 >
-                  <span className="text-[11px] font-medium text-foreground/80 capitalize">{label}</span>
-                  <div className="flex items-center gap-2">
-                    <div className="h-1 w-16 overflow-hidden rounded-full bg-muted">
-                      <div className="h-full rounded-full bg-foreground/60" style={{ width: `${pct}%` }} />
-                    </div>
-                    <span className="w-10 text-right font-mono text-[10px] text-muted-foreground tabular-nums">
-                      {count}×
-                    </span>
-                    <span className="w-8 text-right font-mono text-[10px] text-muted-foreground tabular-nums">
-                      {pct}%
-                    </span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+                  <span className="flex-1 tabular-nums">{formatMoment(recording.startedAt)}</span>
+                  {alert ? <StatusIcon aria-label="Raised an alert" style={severityStyle(alert.severity)} /> : null}
+                  <span className="text-muted-foreground">{formatDuration(duration)}</span>
+                </button>
+              </li>
+            );
+          })
+          .reverse()}
+      </ul>
+    </section>
+  );
+}
 
-      {/* Scene summary (collapsible, short) */}
-      {sceneSummary && (
-        <details className="shrink-0 rounded-none border border-border bg-muted/20">
-          <summary className="cursor-pointer p-3 text-[10px] font-medium tracking-wider text-muted-foreground uppercase select-none hover:text-foreground/70">
-            Scene Context
-          </summary>
-          <p className="px-3 pb-3 text-[11px] leading-relaxed text-foreground/80">{sceneSummary}</p>
-        </details>
-      )}
+/** What the analysis found in the recording that is playing. */
+function RecordingDetails({
+  frames,
+  onSeek,
+  segment,
+}: {
+  frames: VideoFrameRow[];
+  onSeek: (offset: number) => void;
+  segment: Segment;
+}) {
+  const { data, id } = segment.recording;
+  const counts = Object.entries(data?.detectionCounts ?? {})
+    .filter(([label]) => !label.startsWith("__"))
+    .sort(([, a], [, b]) => b - a);
+  const recordingFrames = framesOf(id, frames);
 
-      {/* Predicted frames */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-none border border-border bg-muted/20 p-3">
-        <div className="mb-2 flex shrink-0 items-center justify-between gap-2">
-          <h3 className="font-heading text-[10px] font-medium tracking-wider text-muted-foreground uppercase">
-            Predicted Frames
-          </h3>
-          <span className="font-mono text-[9px] text-muted-foreground tabular-nums">{segmentDetections.length}</span>
-        </div>
-
-        {segmentDetections.length === 0 ? (
-          <p className="text-[11px] text-muted-foreground">No predicted frames for this segment.</p>
+  return (
+    <>
+      <SidebarSection title="Detected">
+        {counts.length === 0 ? (
+          <p className="text-xs text-muted-foreground">
+            {data?.analyzedAt ? "Nothing was detected in this recording." : "This recording has not been analyzed."}
+          </p>
         ) : (
-          <ScrollArea className="min-h-0 flex-1 pr-2">
-            <div className="flex flex-col gap-2 pb-px">
-              {segmentDetections.map((pred) => {
-                const labels = [...new Set(pred.detections.map((p) => p.label).filter(Boolean))];
-                const { width, height } = pred.image;
-                const strokeWidth = Math.max(1.5, Math.max(width, height) * 0.003);
-                return (
-                  <div className="rounded-none border border-border bg-background/50" key={pred.id}>
-                    <div
-                      className="relative flex items-center justify-center overflow-hidden bg-muted"
-                      style={{ maxHeight: "120px" }}
-                    >
-                      <img
-                        alt={`Detection frame ${pred.frameIndex}`}
-                        className="max-h-[120px] w-auto object-contain"
-                        decoding="async"
-                        loading="lazy"
-                        src={`/assets/${encodeURIComponent(pred.assetId)}`}
-                      />
-                      {width > 0 && height > 0 && (
-                        <svg
-                          aria-hidden="true"
-                          className="pointer-events-none absolute inset-0 size-full"
-                          preserveAspectRatio="xMidYMid meet"
-                          viewBox={`0 0 ${width} ${height}`}
-                        >
-                          {pred.detections.map((detection, index) => {
-                            const rect = getDetectionRect(detection);
-                            if (!rect) return null;
-                            return (
-                              <rect
-                                fill="transparent"
-                                height={rect.height}
-                                key={index}
-                                stroke="#84cc16"
-                                strokeWidth={strokeWidth}
-                                width={rect.width}
-                                x={rect.x}
-                                y={rect.y}
-                              />
-                            );
-                          })}
-                        </svg>
-                      )}
-                    </div>
-                    <div className="border-t border-border px-2.5 py-1.5">
-                      <div className="flex items-center justify-between">
-                        <span className="font-mono text-[9px] text-muted-foreground tabular-nums">
-                          Frame {pred.frameIndex} &middot; {pred.atSec.toFixed(1)}s
-                        </span>
-                        <span className="font-mono text-[9px] text-muted-foreground">
-                          {pred.detections.length} {pred.detections.length === 1 ? "detection" : "detections"}
-                        </span>
-                      </div>
-                      {labels.length > 0 && (
-                        <p className="mt-0.5 truncate text-[9px] text-muted-foreground">{labels.join(", ")}</p>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </ScrollArea>
+          <ul className="flex flex-col gap-1.5 text-xs">
+            {counts.map(([label, count]) => (
+              <li className="flex items-baseline justify-between gap-4" key={label}>
+                {formatLabel(label)}
+                <span className="text-muted-foreground tabular-nums">{formatCount(count, "time")}</span>
+              </li>
+            ))}
+          </ul>
         )}
-      </div>
-    </div>
+        {recordingFrames.length > 0 ? (
+          <ul className="mt-3 grid grid-cols-2 gap-2">
+            {recordingFrames.map((frame) => (
+              <li key={frame.id}>
+                <button
+                  className="w-full border text-left outline-none hover:border-foreground/40 focus-visible:ring-2 focus-visible:ring-ring"
+                  onClick={() => onSeek(frame.atSec)}
+                  type="button"
+                >
+                  <DetectionFrame alt="" className="aspect-video w-full bg-black" frame={frame} />
+                  <span className="block truncate px-2 py-1 text-[11px] text-muted-foreground">
+                    {formatClock(frame.atSec)}, {describeDetections(frame, formatLabel)}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </SidebarSection>
+      {data?.sceneSummary ? (
+        <SidebarSection title="Scene Summary">
+          <p className="text-xs leading-relaxed">{data.sceneSummary}</p>
+          <p className="mt-2 text-xs text-muted-foreground">Written by AI. Check it against the recording.</p>
+        </SidebarSection>
+      ) : null}
+    </>
   );
 }

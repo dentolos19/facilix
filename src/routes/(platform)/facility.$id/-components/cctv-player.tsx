@@ -1,28 +1,78 @@
-import { MaximizeIcon, PauseIcon, PlayIcon, VideoIcon, Volume2Icon, VolumeXIcon, XIcon } from "lucide-react";
-import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
+import { Maximize2Icon, MaximizeIcon, PauseIcon, PlayIcon, VideoOffIcon, Volume2Icon, VolumeXIcon } from "lucide-react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 
 import { Button } from "#/components/ui/button";
-import { Dialog, DialogContent } from "#/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "#/components/ui/dialog";
+import { Spinner } from "#/components/ui/spinner";
 import { cn } from "#/lib/utils";
 
 import { ObjectDetectionOverlay } from "./object-detection-overlay";
 
-export interface CctvPlayerProps {
-  /** Looping MP4 URL of the feed – when falsy the component shows a setup prompt. */
-  src?: string | null;
+interface CctvPlayerProps {
+  className?: string;
+  /** Marks objects in the picture as it plays, in the browser alone. */
+  isDetecting?: boolean;
+  /** The camera's name, for screen readers and the large view. */
+  name: string;
   /** Loop period in seconds; defaults to the video's duration. */
   periodSec?: number;
-  /** Stream name shown in the REC overlay (e.g. "factory-floor"). */
-  streamName?: string;
-  /** Called when the stream URL or availability changes. */
-  onStatusChange?: (ok: boolean) => void;
-  /** Enable browser-based object detection overlay using MediaPipe. */
-  objectDetectionEnabled?: boolean;
-  /** Show playback controls inline on the player instead of only in the expanded dialog. */
-  showAdvancedControls?: boolean;
-  /** Allow clicking the player to open the expanded dialog. */
-  enableExpandedDialog?: boolean;
-  className?: string;
+  /** Looping MP4 of the feed. Without one, the camera is not set up. */
+  src?: string | null;
+  /** "compact" opens a large view with controls. "full" has the controls in place. */
+  variant?: "compact" | "full";
+}
+
+/** A camera's live picture. */
+export function CctvPlayer({ className, name, variant = "compact", ...feed }: CctvPlayerProps) {
+  const [isEnlarged, setIsEnlarged] = useState(false);
+
+  if (!feed.src) {
+    return (
+      <div
+        className={cn(
+          "flex aspect-video w-full flex-col items-center justify-center gap-2 border bg-muted/40 p-4 text-center text-xs text-muted-foreground",
+          className,
+        )}
+      >
+        <VideoOffIcon aria-hidden className="size-5" />
+        No video feed is set up for this camera.
+      </div>
+    );
+  }
+
+  if (variant === "full") return <LivePlayer {...feed} className={className} hasControls name={name} src={feed.src} />;
+
+  return (
+    <>
+      <div className={cn("relative aspect-video w-full", className)}>
+        <LivePlayer {...feed} className="size-full" name={name} src={feed.src} />
+        <button
+          aria-label={`Enlarge the live feed of ${name}`}
+          className="absolute inset-0 flex items-start justify-end p-2 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+          onClick={() => setIsEnlarged(true)}
+          type="button"
+        >
+          <span className="flex size-7 items-center justify-center bg-black/70 text-white">
+            <Maximize2Icon aria-hidden className="size-4" />
+          </span>
+        </button>
+      </div>
+      <Dialog onOpenChange={setIsEnlarged} open={isEnlarged}>
+        <DialogContent className="gap-3 sm:max-w-[min(72rem,calc(100vw-4rem))]">
+          <DialogHeader>
+            <DialogTitle>{name}</DialogTitle>
+          </DialogHeader>
+          <LivePlayer
+            {...feed}
+            className="aspect-video max-h-[calc(100dvh-10rem)]"
+            hasControls
+            name={name}
+            src={feed.src}
+          />
+        </DialogContent>
+      </Dialog>
+    </>
+  );
 }
 
 type PlayerState = "loading" | "playing" | "error" | "idle";
@@ -43,17 +93,11 @@ function liveOffsetSec(periodSec: number): number {
  * so every viewer sees the same moment as the recorder.
  */
 function useLivePlayer(
-  videoRef: React.RefObject<HTMLVideoElement | null>,
+  videoRef: RefObject<HTMLVideoElement | null>,
   src: string | null | undefined,
   periodSec: number | undefined,
-  onStatus?: (ok: boolean) => void,
 ): PlayerState {
   const [state, setState] = useState<PlayerState>("idle");
-  const onStatusRef = useRef(onStatus);
-
-  useEffect(() => {
-    onStatusRef.current = onStatus;
-  }, [onStatus]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -85,13 +129,11 @@ function useLivePlayer(
         })
         .finally(() => {
           setState("playing");
-          onStatusRef.current?.(true);
         });
     };
 
     const onError = () => {
       setState("error");
-      onStatusRef.current?.(false);
     };
 
     const onVisibility = () => {
@@ -119,549 +161,179 @@ function useLivePlayer(
   return state;
 }
 
-// ─── Shared video element ───────────────────────────────────────────────────
+// ─── Player ─────────────────────────────────────────────────────────────────
 
-function LiveVideoElement({
-  src,
-  periodSec,
-  onStatusChange,
-  videoRef,
+function LivePlayer({
   className,
-  ...videoProps
-}: React.ComponentPropsWithoutRef<"video"> & {
-  src?: string | null;
+  hasControls,
+  isDetecting = false,
+  name,
+  periodSec,
+  src,
+}: {
+  className?: string;
+  hasControls?: boolean;
+  isDetecting?: boolean;
+  name: string;
   periodSec?: number;
-  onStatusChange?: (ok: boolean) => void;
-  videoRef: React.RefObject<HTMLVideoElement | null>;
+  src: string;
 }) {
-  const state = useLivePlayer(videoRef, src, periodSec, onStatusChange);
+  const frameRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const state = useLivePlayer(videoRef, src, periodSec);
+  const isPlaying = useIsPlaying(videoRef);
+
+  const togglePlay = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.paused) void video.play().catch(() => {});
+    else video.pause();
+  };
 
   return (
-    <>
+    <div className={cn("relative w-full overflow-hidden bg-black", className)} ref={frameRef}>
       <video
-        className={cn("size-full object-contain", className)}
+        aria-label={`Live feed of ${name}`}
+        className="size-full object-contain"
         crossOrigin="anonymous"
         muted
         playsInline
         ref={videoRef}
-        {...videoProps}
       />
+      <ObjectDetectionOverlay enabled={isDetecting} videoRef={videoRef} />
 
-      {/* State overlays — use parent's nearest positioned ancestor */}
-      {(state === "loading" || state === "error") && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-muted/80">
-          {state === "loading" && (
-            <>
-              <div className="size-5 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-muted-foreground" />
-              <span className="text-[11px] text-muted-foreground">Connecting…</span>
-            </>
-          )}
-          {state === "error" && (
-            <>
-              <VideoIcon className="size-6 text-muted-foreground/40" />
-              <span className="text-[11px] text-muted-foreground">Stream unavailable</span>
-            </>
-          )}
+      {state === "loading" || state === "error" ? (
+        <div
+          className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-muted text-xs text-muted-foreground"
+          role="status"
+        >
+          {state === "loading" ? <Spinner /> : <VideoOffIcon aria-hidden className="size-5" />}
+          {state === "loading" ? "Connecting…" : "The live feed is unavailable."}
         </div>
-      )}
-    </>
+      ) : null}
+
+      {state === "playing" ? (
+        <span className="pointer-events-none absolute top-2 left-2 flex items-center gap-1.5 bg-black/70 px-1.5 py-1 text-[11px] leading-none font-medium text-white">
+          {isPlaying ? (
+            <span className="size-1.5 rounded-full bg-red-500" />
+          ) : (
+            <PauseIcon aria-hidden className="size-2.5 fill-current" />
+          )}
+          {isPlaying ? "Live" : "Paused"}
+        </span>
+      ) : null}
+
+      {hasControls && state === "playing" ? (
+        <>
+          {isPlaying ? null : (
+            <button
+              aria-label="Play"
+              className="absolute inset-0 flex items-center justify-center outline-none"
+              onClick={togglePlay}
+              tabIndex={-1}
+              type="button"
+            >
+              <span className="flex size-14 items-center justify-center bg-black/70 text-white">
+                <PlayIcon className="size-7 fill-white" />
+              </span>
+            </button>
+          )}
+          <PlaybackControls frameRef={frameRef} isPlaying={isPlaying} onTogglePlay={togglePlay} videoRef={videoRef} />
+        </>
+      ) : null}
+    </div>
   );
 }
 
-// ─── Main CCTV Player ───────────────────────────────────────────────────────
-
-export function CctvPlayer({
-  src,
-  periodSec,
-  onStatusChange,
-  objectDetectionEnabled,
-  showAdvancedControls = false,
-  enableExpandedDialog = true,
-  className,
-}: CctvPlayerProps) {
-  const [expanded, setExpanded] = useState(false);
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const controls = usePlaybackControls(videoRef);
-
-  if (!src) {
-    return (
-      <Placeholder
-        className={cn(showAdvancedControls ? "h-full min-h-0" : "aspect-video", className)}
-        icon={VideoIcon}
-        text="Connect a stream source to view live footage."
-      />
-    );
-  }
-
-  const openExpanded = () => {
-    if (enableExpandedDialog) setExpanded(true);
-  };
-
-  return (
-    <>
-      {/* Player */}
-      <div
-        aria-label={enableExpandedDialog ? "Open expanded video view" : undefined}
-        className={cn(
-          "relative w-full overflow-hidden rounded-none border border-border bg-muted/40",
-          showAdvancedControls ? "h-full min-h-0" : "aspect-video",
-          enableExpandedDialog && "cursor-pointer",
-          className,
-        )}
-        onClick={enableExpandedDialog ? openExpanded : undefined}
-        onKeyDown={
-          enableExpandedDialog
-            ? (e: KeyboardEvent) => {
-                if (e.key !== "Enter" && e.key !== " ") return;
-                e.preventDefault();
-                openExpanded();
-              }
-            : undefined
-        }
-        role={enableExpandedDialog ? "button" : undefined}
-        tabIndex={enableExpandedDialog ? 0 : undefined}
-      >
-        <LiveVideoElement onStatusChange={onStatusChange} periodSec={periodSec} src={src} videoRef={videoRef} />
-
-        {showAdvancedControls && !controls.playing && (
-          <button
-            aria-label="Play"
-            className="absolute inset-0 z-10 flex cursor-pointer items-center justify-center bg-black/10"
-            onClick={(event) => {
-              event.stopPropagation();
-              controls.togglePlay();
-            }}
-          >
-            <span className="flex size-14 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-sm transition-transform hover:scale-105">
-              <PlayIcon className="size-7 fill-white" />
-            </span>
-          </button>
-        )}
-
-        {showAdvancedControls && (
-          <InlinePlaybackControls
-            currentTime={controls.currentTime}
-            muted={controls.muted}
-            onVolumeChange={controls.setVideoVolume}
-            playing={controls.playing}
-            toggleFullscreen={controls.toggleFullscreen}
-            toggleMute={controls.toggleMute}
-            togglePlay={controls.togglePlay}
-            volume={controls.volume}
-          />
-        )}
-
-        {/* Object detection overlay */}
-        <ObjectDetectionOverlay enabled={!!objectDetectionEnabled} videoRef={videoRef} />
-
-        {/* REC/LIVE indicator */}
-        <div className="pointer-events-none absolute top-2 left-2 z-20 flex items-center gap-1.5 rounded bg-black/60 px-1.5 py-0.5">
-          <span className="size-1.5 animate-pulse rounded-full bg-red-500" />
-          <span className="text-[9px] font-medium text-white/80 uppercase">LIVE</span>
-        </div>
-      </div>
-
-      {enableExpandedDialog && (
-        <CctvExpandedDialog onOpenChange={setExpanded} open={expanded} periodSec={periodSec} src={src} />
-      )}
-    </>
-  );
-}
-
-function usePlaybackControls(videoRef: React.RefObject<HTMLVideoElement | null>) {
-  const [playing, setPlaying] = useState(true);
-  const [muted, setMuted] = useState(true);
-  const [volume, setVolume] = useState(1);
-  const [currentTime, setCurrentTime] = useState(0);
-
+function useIsPlaying(videoRef: RefObject<HTMLVideoElement | null>): boolean {
+  const [isPlaying, setIsPlaying] = useState(false);
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
-
-    const sync = () => {
-      setPlaying(!video.paused);
-      setMuted(video.muted);
-      setVolume(video.volume);
-      setCurrentTime(video.currentTime);
-    };
-
+    const sync = () => setIsPlaying(!video.paused);
     video.addEventListener("play", sync);
     video.addEventListener("pause", sync);
-    video.addEventListener("timeupdate", sync);
-    video.addEventListener("volumechange", sync);
     sync();
-
     return () => {
       video.removeEventListener("play", sync);
       video.removeEventListener("pause", sync);
-      video.removeEventListener("timeupdate", sync);
-      video.removeEventListener("volumechange", sync);
     };
   }, [videoRef]);
-
-  const togglePlay = () => {
-    const video = videoRef.current;
-    if (!video) return;
-    if (video.paused) void video.play().catch(() => {});
-    else video.pause();
-  };
-
-  const toggleMute = () => {
-    const video = videoRef.current;
-    if (!video) return;
-    video.muted = !video.muted;
-    setMuted(video.muted);
-  };
-
-  const setVideoVolume = (nextVolume: number) => {
-    const video = videoRef.current;
-    if (!video) return;
-    video.volume = nextVolume;
-    video.muted = nextVolume === 0;
-    setVolume(nextVolume);
-    setMuted(nextVolume === 0);
-  };
-
-  const toggleFullscreen = () => {
-    const video = videoRef.current;
-    if (!video) return;
-    if (document.fullscreenElement) {
-      document.exitFullscreen();
-    } else {
-      video.requestFullscreen();
-    }
-  };
-
-  return { currentTime, muted, playing, setVideoVolume, toggleFullscreen, toggleMute, togglePlay, volume };
+  return isPlaying;
 }
 
-function InlinePlaybackControls({
-  currentTime,
-  muted,
-  playing,
-  toggleFullscreen,
-  toggleMute,
-  togglePlay,
-  volume,
-  onVolumeChange,
+/** Shows a player in full screen, or returns from it. */
+export function toggleFullscreen(player: HTMLElement | null, video: HTMLVideoElement | null) {
+  if (document.fullscreenElement) void document.exitFullscreen();
+  else if (player?.requestFullscreen) void player.requestFullscreen().catch(() => {});
+  // iPhones can only show the video itself in full screen.
+  else (video as { webkitEnterFullscreen?: () => void } | null)?.webkitEnterFullscreen?.();
+}
+
+function PlaybackControls({
+  frameRef,
+  isPlaying,
+  onTogglePlay,
+  videoRef,
 }: {
-  currentTime: number;
-  muted: boolean;
-  playing: boolean;
-  toggleFullscreen: () => void;
-  toggleMute: () => void;
-  togglePlay: () => void;
-  volume: number;
-  onVolumeChange: (volume: number) => void;
+  frameRef: RefObject<HTMLDivElement | null>;
+  isPlaying: boolean;
+  onTogglePlay: () => void;
+  videoRef: RefObject<HTMLVideoElement | null>;
 }) {
+  const [volume, setVolume] = useState(0);
+  const lastVolumeRef = useRef(1);
+  const changeVolume = (value: number) => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.volume = value;
+    video.muted = value === 0;
+    if (value > 0) lastVolumeRef.current = value;
+    setVolume(value);
+  };
+
   return (
-    <div className="absolute right-0 bottom-0 left-0 z-20 bg-gradient-to-t from-black/85 to-transparent px-3 pt-10 pb-3">
-      <div className="flex items-center gap-1">
-        <button
-          aria-label={playing ? "Pause" : "Play"}
-          className="flex size-8 items-center justify-center rounded text-white/80 transition-colors hover:bg-white/10 hover:text-white pointer-coarse:size-10"
-          onClick={(event) => {
-            event.stopPropagation();
-            togglePlay();
-          }}
-        >
-          {playing ? <PauseIcon className="size-4" /> : <PlayIcon className="size-4" />}
-        </button>
-        <button
-          aria-label={muted ? "Unmute" : "Mute"}
-          className="flex size-8 items-center justify-center rounded text-white/80 transition-colors hover:bg-white/10 hover:text-white pointer-coarse:size-10"
-          onClick={(event) => {
-            event.stopPropagation();
-            toggleMute();
-          }}
-        >
-          {muted ? <VolumeXIcon className="size-4" /> : <Volume2Icon className="size-4" />}
-        </button>
-        <input
-          aria-label="Volume"
-          className="h-1 w-20 cursor-pointer accent-white/80"
-          max={1}
-          min={0}
-          onChange={(event) => onVolumeChange(parseFloat(event.target.value))}
-          onClick={(event) => event.stopPropagation()}
-          step={0.05}
-          type="range"
-          value={muted ? 0 : volume}
-        />
-        <span className="ml-1 font-mono text-[11px] text-white/60 tabular-nums">{formatTime(currentTime)}</span>
-        <div className="flex-1" />
-        <button
-          aria-label="Fullscreen"
-          className="flex size-8 items-center justify-center rounded text-white/80 transition-colors hover:bg-white/10 hover:text-white pointer-coarse:size-10"
-          onClick={(event) => {
-            event.stopPropagation();
-            toggleFullscreen();
-          }}
-        >
-          <MaximizeIcon className="size-4" />
-        </button>
-      </div>
+    <div className="absolute inset-x-0 bottom-0 flex items-center gap-1 bg-black/70 px-1 text-white">
+      <ControlButton
+        icon={isPlaying ? PauseIcon : PlayIcon}
+        label={isPlaying ? "Pause" : "Play"}
+        onClick={onTogglePlay}
+      />
+      <ControlButton
+        icon={volume === 0 ? VolumeXIcon : Volume2Icon}
+        label={volume === 0 ? "Unmute" : "Mute"}
+        onClick={() => changeVolume(volume === 0 ? lastVolumeRef.current : 0)}
+      />
+      <input
+        aria-label="Volume"
+        className="h-9 w-20 cursor-pointer accent-white outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-inset pointer-coarse:hidden"
+        max={1}
+        min={0}
+        onChange={(event) => changeVolume(event.target.valueAsNumber)}
+        step={0.05}
+        type="range"
+        value={volume}
+      />
+      <span className="flex-1" />
+      <ControlButton
+        icon={MaximizeIcon}
+        label="Full screen"
+        onClick={() => toggleFullscreen(frameRef.current, videoRef.current)}
+      />
     </div>
   );
 }
 
-function formatTime(t: number) {
-  const mins = Math.floor(t / 60);
-  const secs = Math.floor(t % 60);
-  return `${mins}:${secs.toString().padStart(2, "0")}`;
-}
-
-// ─── Expanded Dialog ────────────────────────────────────────────────────────
-
-function CctvExpandedDialog({
-  src,
-  periodSec,
-  open,
-  onOpenChange,
-}: {
-  src: string;
-  periodSec?: number;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}) {
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const hideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const state = useLivePlayer(videoRef, src, periodSec);
-  const [playing, setPlaying] = useState(true);
-  const [muted, setMuted] = useState(true);
-  const [volume, setVolume] = useState(1);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [showControls, setShowControls] = useState(true);
-
-  // Track play/pause state from the video element
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
-
-    const onPlay = () => setPlaying(true);
-    const onPause = () => setPlaying(false);
-
-    video.addEventListener("play", onPlay);
-    video.addEventListener("pause", onPause);
-    return () => {
-      video.removeEventListener("play", onPlay);
-      video.removeEventListener("pause", onPause);
-    };
-  }, [open]);
-
-  // Track current time
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
-
-    const onTimeUpdate = () => setCurrentTime(video.currentTime);
-
-    video.addEventListener("timeupdate", onTimeUpdate);
-    return () => video.removeEventListener("timeupdate", onTimeUpdate);
-  }, [open]);
-
-  // Auto-hide controls after inactivity
-  const resetHideTimer = useCallback(() => {
-    setShowControls(true);
-    clearTimeout(hideTimer.current);
-    hideTimer.current = setTimeout(() => setShowControls(false), 3000);
-  }, []);
-
-  useEffect(() => {
-    if (!open) return;
-
-    const timer = setTimeout(resetHideTimer, 0);
-    return () => {
-      clearTimeout(timer);
-      clearTimeout(hideTimer.current);
-    };
-  }, [open, resetHideTimer]);
-
-  // Reset state when dialog closes
-  useEffect(() => {
-    if (open) return;
-
-    const timer = setTimeout(() => {
-      setPlaying(true);
-      setMuted(true);
-      setVolume(1);
-      setCurrentTime(0);
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [open]);
-
-  const togglePlay = () => {
-    const video = videoRef.current;
-    if (!video) return;
-    if (video.paused) void video.play().catch(() => {});
-    else video.pause();
-    resetHideTimer();
-  };
-
-  const toggleMute = () => {
-    const video = videoRef.current;
-    if (!video) return;
-    video.muted = !video.muted;
-    setMuted(video.muted);
-    resetHideTimer();
-  };
-
-  const handleVolumeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const video = videoRef.current;
-    if (!video) return;
-    const val = parseFloat(e.target.value);
-    video.volume = val;
-    video.muted = val === 0;
-    setVolume(val);
-    setMuted(val === 0);
-  };
-
-  const toggleFullscreen = () => {
-    const video = videoRef.current;
-    if (!video) return;
-    if (document.fullscreenElement) {
-      document.exitFullscreen();
-    } else {
-      video.requestFullscreen();
-    }
-    resetHideTimer();
-  };
-
-  const formatTime = (t: number) => {
-    const mins = Math.floor(t / 60);
-    const secs = Math.floor(t % 60);
-    return `${mins}:${secs.toString().padStart(2, "0")}`;
-  };
-
+function ControlButton({ icon: Icon, label, onClick }: { icon: typeof PlayIcon; label: string; onClick: () => void }) {
   return (
-    <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogContent
-        className="w-[85vw] max-w-[85vw] gap-0 overflow-hidden bg-black p-0 sm:max-w-[85vw]"
-        showCloseButton={false}
-      >
-        <div
-          className="relative aspect-video w-full bg-black"
-          onMouseEnter={() => setShowControls(true)}
-          onMouseLeave={() => {
-            clearTimeout(hideTimer.current);
-            hideTimer.current = setTimeout(() => setShowControls(false), 2000);
-          }}
-          onMouseMove={resetHideTimer}
-        >
-          <LiveVideoElement periodSec={periodSec} src={src} videoRef={videoRef} />
-
-          {/* Large centered play button when paused */}
-          {!playing && state === "playing" && (
-            <button
-              aria-label="Play"
-              className="absolute inset-0 flex cursor-pointer items-center justify-center bg-black/20"
-              onClick={togglePlay}
-            >
-              <div className="flex size-14 items-center justify-center rounded-full bg-white/20 backdrop-blur-sm transition-transform hover:scale-105">
-                <PlayIcon className="size-7 fill-white text-white" />
-              </div>
-            </button>
-          )}
-
-          {/* Top bar — stream name + close */}
-          <div
-            className={cn(
-              "absolute top-0 right-0 left-0 flex items-center justify-between bg-gradient-to-b from-black/60 to-transparent px-4 py-3 transition-opacity duration-200",
-              showControls ? "opacity-100" : "pointer-events-none opacity-0",
-            )}
-          >
-            <div className="flex items-center gap-2">
-              <span className="size-2 animate-pulse rounded-full bg-red-500" />
-              <span className="text-[11px] font-medium text-white/80 uppercase">LIVE</span>
-            </div>
-            <Button
-              className="text-white/70 hover:bg-white/10 hover:text-white"
-              onClick={() => onOpenChange(false)}
-              size="icon-sm"
-              variant="ghost"
-            >
-              <XIcon className="size-4" />
-              <span className="sr-only">Close</span>
-            </Button>
-          </div>
-
-          {/* Bottom controls bar */}
-          <div
-            className={cn(
-              "absolute right-0 bottom-0 left-0 transition-opacity duration-200",
-              showControls ? "opacity-100" : "pointer-events-none opacity-0",
-            )}
-          >
-            <div className="bg-gradient-to-t from-black/80 to-transparent px-3 pt-8 pb-3">
-              <div className="flex items-center gap-1">
-                {/* Play/Pause */}
-                <button
-                  aria-label={playing ? "Pause" : "Play"}
-                  className="flex size-8 items-center justify-center rounded text-white/80 transition-colors hover:bg-white/10 hover:text-white pointer-coarse:size-10"
-                  onClick={togglePlay}
-                >
-                  {playing ? <PauseIcon className="size-4" /> : <PlayIcon className="size-4" />}
-                </button>
-
-                {/* Volume */}
-                <button
-                  aria-label={muted ? "Unmute" : "Mute"}
-                  className="flex size-8 items-center justify-center rounded text-white/80 transition-colors hover:bg-white/10 hover:text-white pointer-coarse:size-10"
-                  onClick={toggleMute}
-                >
-                  {muted ? <VolumeXIcon className="size-4" /> : <Volume2Icon className="size-4" />}
-                </button>
-                <input
-                  aria-label="Volume"
-                  className="h-1 w-16 cursor-pointer accent-white/80"
-                  max={1}
-                  min={0}
-                  onChange={handleVolumeChange}
-                  step={0.05}
-                  type="range"
-                  value={muted ? 0 : volume}
-                />
-
-                {/* Time */}
-                <span className="ml-1 font-mono text-[11px] text-white/60 tabular-nums">{formatTime(currentTime)}</span>
-
-                {/* Spacer */}
-                <div className="flex-1" />
-
-                {/* Fullscreen */}
-                <button
-                  aria-label="Fullscreen"
-                  className="flex size-8 items-center justify-center rounded text-white/80 transition-colors hover:bg-white/10 hover:text-white pointer-coarse:size-10"
-                  onClick={toggleFullscreen}
-                >
-                  <MaximizeIcon className="size-4" />
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-// ─── Placeholder ────────────────────────────────────────────────────────────
-
-function Placeholder({
-  className,
-  icon: Icon,
-  text,
-}: {
-  className?: string;
-  icon: React.FC<{ className?: string }>;
-  text: string;
-}) {
-  return (
-    <div className={cn("relative w-full overflow-hidden rounded-none border border-border bg-muted/40", className)}>
-      <div className="flex h-full flex-col items-center justify-center gap-2">
-        <Icon className="size-6 text-muted-foreground/40" />
-        <span className="text-[11px] text-muted-foreground">{text}</span>
-      </div>
-    </div>
+    <Button
+      aria-label={label}
+      className="text-white hover:bg-white/20 hover:text-white focus-visible:ring-white dark:hover:bg-white/20"
+      onClick={onClick}
+      size="icon-lg"
+      variant="ghost"
+    >
+      <Icon />
+    </Button>
   );
 }

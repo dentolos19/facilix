@@ -1,49 +1,57 @@
 import { ScrollArea } from "#/components/ui/scroll-area";
 import { PLACEABLE_ITEMS } from "#/routes/(platform)/facility.$id/-helpers/constants";
-import type { PlacedItemType } from "#/routes/(platform)/facility.$id/-helpers/types";
+import type { PlacedItem, PlacedItemType } from "#/routes/(platform)/facility.$id/-helpers/types";
 
-/** Component palette shown in edit mode. */
-export function ComponentPalette({ onAddItem }: { onAddItem: (type: PlacedItemType) => void }) {
+import { DeviceRows } from "./device-list";
+
+/** What can be added to the map in Edit mode, and what is already on it. */
+export function ComponentPalette({
+  items,
+  onAddItem,
+  onSelectItem,
+  selectedId,
+}: {
+  items: PlacedItem[];
+  onAddItem: (type: PlacedItemType) => void;
+  onSelectItem: (id: string) => void;
+  selectedId: string | null;
+}) {
   return (
     <ScrollArea className="h-full">
-      <div className="flex flex-col gap-4 p-4">
-        <div className="space-y-1">
-          <h3 className="font-heading text-xs font-medium tracking-wider text-muted-foreground uppercase">
-            Components
-          </h3>
-          <p className="text-[11px] leading-relaxed text-muted-foreground">
-            Drag an item onto the canvas, or select it to place it in the middle.
-          </p>
+      <section className="p-4">
+        <h2 className="font-heading text-sm font-medium">Add a Component</h2>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          <span className="pointer-coarse:hidden">Drag one onto the map, or select it to place it in the middle.</span>
+          <span className="hidden pointer-coarse:inline">Select one to place it in the middle of the map.</span>
+        </p>
+        <div className="mt-3 flex flex-col gap-1.5">
+          {PLACEABLE_ITEMS.map(({ color, description, icon: Icon, label }) => (
+            <button
+              className="flex min-h-12 cursor-grab items-center gap-3 border px-3 py-2 text-left outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing"
+              draggable
+              key={label}
+              onClick={() => onAddItem(label)}
+              onDragStart={(event) => {
+                event.dataTransfer.setData("text/plain", label);
+                event.dataTransfer.effectAllowed = "copy";
+              }}
+              type="button"
+            >
+              <Icon className={`size-4 shrink-0 ${color}`} />
+              <span>
+                <span className="block text-sm font-medium md:text-xs">{label}</span>
+                <span className="block text-xs text-muted-foreground">{description}</span>
+              </span>
+            </button>
+          ))}
         </div>
-        <div className="flex flex-col gap-1.5">
-          {PLACEABLE_ITEMS.map((item) => {
-            const Icon = item.icon;
-            return (
-              <button
-                className="group flex cursor-grab items-center gap-3 rounded-md px-3 py-2.5 text-left text-xs transition-all hover:bg-muted/80 hover:shadow-sm active:scale-[0.98] active:cursor-grabbing"
-                draggable
-                key={item.label}
-                onClick={() => onAddItem(item.label)}
-                onDragStart={(e) => {
-                  e.dataTransfer.setData("text/plain", item.label);
-                  e.dataTransfer.effectAllowed = "copy";
-                }}
-                type="button"
-              >
-                <span
-                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${item.bgColor} transition-colors group-hover:scale-105`}
-                >
-                  <Icon className={`h-4 w-4 ${item.color}`} />
-                </span>
-                <div className="flex flex-col gap-0.5">
-                  <span className="font-medium text-foreground/90">{item.label}</span>
-                  <span className="text-[10px] leading-tight text-muted-foreground">{item.description}</span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      </section>
+      {items.length > 0 ? (
+        <section className="border-t">
+          <h2 className="px-4 pt-4 pb-2 font-heading text-sm font-medium">On This Map</h2>
+          <DeviceRows devices={items} onSelect={onSelectItem} selectedId={selectedId} />
+        </section>
+      ) : null}
     </ScrollArea>
   );
 }
