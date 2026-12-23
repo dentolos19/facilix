@@ -141,7 +141,7 @@ export async function pruneExpired(env: PruneBinding, now: number = Date.now()):
   await deleteIn(db, (list) => `DELETE FROM facility_processes WHERE segment_id IN (${list})`, segmentIds);
   await deleteIn(db, (list) => `DELETE FROM video_segments WHERE id IN (${list})`, segmentIds);
 
-  // R2 goes first, so a failure leaves asset rows that `syncAssets` clears, not objects that nothing would delete.
+  // R2 goes first, so a failure leaves small asset rows behind, not objects that nothing would delete.
   const orphans = await orphanedAssets(db, candidates);
   for (const batch of chunks(orphans, 1000)) await env.BUCKET.delete(batch);
   await deleteIn(db, (list) => `DELETE FROM assets WHERE id IN (${list})`, orphans);

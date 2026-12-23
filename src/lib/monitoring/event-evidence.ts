@@ -23,7 +23,7 @@ export interface EvidenceAlertDescriptor {
  * frame with the most vision evidence, then confidence, then the frame
  * nearest the middle of the sampled clip.
  */
-export function selectAnalysisContextFrame(frames: StoredDetectionRef[]): StoredDetectionRef | null {
+function selectAnalysisContextFrame(frames: StoredDetectionRef[]): StoredDetectionRef | null {
   if (frames.length === 0) return null;
   const ordered = [...frames].sort((left, right) => left.frameIndex - right.frameIndex);
   const middleFrame = (ordered[0].frameIndex + ordered[ordered.length - 1].frameIndex) / 2;

@@ -68,6 +68,24 @@ describe("HTTP pull", () => {
     expect(await readSensor(sensor(), NOW, failing)).toMatchObject({ value: null, status: "connection refused" });
   });
 
+  test("an error event leaves out the key a sensor's address can hold", () => {
+    const target = sensor({ pullUrl: "https://user:pass@sensor.test/latest?key=secret" });
+    const { data } = sensorEvent(target, { value: null, status: "http_401", extra: {} }, NOW);
+    expect(data.pullUrl).toBe("https://sensor.test/latest");
+  });
+
+  test("only fetches web addresses, and reads no more than a sensor would send", async () => {
+    const fetcher = mock(jsonFetch({ value: 1, padding: "x".repeat(100_000) })) as unknown as typeof fetch;
+    for (const pullUrl of ["file:///etc/passwd", "data:application/json,{}", "sensor.local"]) {
+      expect(await readSensor(sensor({ pullUrl }), NOW, fetcher)).toMatchObject({ status: "invalid_url" });
+    }
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(await readSensor(sensor(), NOW, fetcher)).toMatchObject({
+      value: null,
+      status: "The content is too large.",
+    });
+  });
+
   test("push-only and unconfigured sources are never polled", async () => {
     const fetcher = mock(jsonFetch({ value: 1 })) as unknown as typeof fetch;
     expect(await readSensor(sensor({ dataSource: "http-push" }), NOW, fetcher)).toMatchObject({ status: "push_only" });
@@ -162,6 +180,17 @@ describe("monitor tick", () => {
     sqlite.exec(
       `INSERT INTO facilities (id, name, data, settings, created_at, updated_at) VALUES ('f1', 'Plant', '{}', '{}', 0, 0)`,
     );
+    for (const [id, type] of [
+      ["cam", "CCTV"],
+      ["s1", "Sensor"],
+      ["s2", "Sensor"],
+    ]) {
+      sqlite
+        .query(
+          `INSERT INTO facility_devices (id, facility_id, name, type, status, data, created_at, updated_at) VALUES (?, 'f1', ?, ?, 'online', '{}', 0, 0)`,
+        )
+        .run(id, id, type);
+    }
     broadcasts = [];
     created = [];
     const window = segmentWindow(segmentWindow(NOW + 30_000).startMs - 1);
@@ -207,6 +236,24 @@ describe("monitor tick", () => {
     }>;
     expect(reading).toEqual({ value: 12.5, source: "http-pull", timestamp: NOW });
     expect(next.sensorAt.s1).toBe(NOW + 30_000);
+  });
+
+  test("a sensor that hangs does not hold up the others", async () => {
+    const finished: string[] = [];
+    const answers: Array<() => void> = [];
+    ctx.fetcher = async (input) => {
+      if (String(input).endsWith("/slow")) await new Promise<void>((resolve) => answers.push(resolve));
+      finished.push(String(input));
+      answers.forEach((answer) => answer());
+      return Response.json({ value: 1 });
+    };
+    const sensors = [
+      sensor({ id: "s1", pullUrl: "https://sensor.test/slow" }),
+      sensor({ id: "s2", pullUrl: "https://sensor.test/fast" }),
+    ];
+    await runMonitorTick(ctx, initialMonitorState("f1", NOW), { cctv: [], sensors }, NOW);
+    expect(finished).toEqual(["https://sensor.test/fast", "https://sensor.test/slow"]);
+    expect(events()).toHaveLength(2);
   });
 
   test("posts a heartbeat when due", async () => {

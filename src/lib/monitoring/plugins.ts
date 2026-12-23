@@ -147,6 +147,10 @@ export interface WorkflowExecutionGroup {
 
 export const PLUGIN_SCHEMA_VERSION = 3 as const;
 export const DEFAULT_PLUGIN_CONFIDENCE = 0.4;
+// These bound what one camera can add to a scene analysis prompt, which is billed by length.
+const MAX_PROMPT_LENGTH = 4000;
+const MAX_ALERT_LENGTH = 500;
+const MAX_SCENE_ALERTS = 20;
 export const DEFAULT_COUNTING_OPERATOR = "gte" as const;
 export const DEFAULT_COUNTING_THRESHOLD = 1;
 export const DEFAULT_SEGMENT_PROMPT =
@@ -423,7 +427,7 @@ function normalizeDetectionAlertRule(raw: unknown): DetectionAlertRule | null {
 function normalizeSceneAlertRule(raw: unknown): SceneMatchAlertRule | null {
   if (!raw || typeof raw !== "object") return null;
   const rule = raw as Record<string, unknown>;
-  const description = typeof rule.description === "string" ? rule.description.trim() : "";
+  const description = typeof rule.description === "string" ? rule.description.trim().slice(0, MAX_ALERT_LENGTH) : "";
   if (!description) return null;
   return {
     kind: "scene-match",
@@ -453,12 +457,18 @@ function normalizeOne(raw: unknown): DevicePluginConfig | null {
 
   if (plugin.kind === "segment-understanding" && defaults.kind === "segment-understanding") {
     const alerts = Array.isArray(value.alerts)
-      ? value.alerts.map(normalizeSceneAlertRule).filter((alert): alert is SceneMatchAlertRule => alert !== null)
+      ? value.alerts
+          .map(normalizeSceneAlertRule)
+          .filter((alert): alert is SceneMatchAlertRule => alert !== null)
+          .slice(0, MAX_SCENE_ALERTS)
       : [];
     return {
       ...shared,
       kind: plugin.kind,
-      prompt: typeof value.prompt === "string" && value.prompt.trim() ? value.prompt : defaults.prompt,
+      prompt:
+        typeof value.prompt === "string" && value.prompt.trim()
+          ? value.prompt.slice(0, MAX_PROMPT_LENGTH)
+          : defaults.prompt,
       severity: normalizeSeverity(value.severity),
       alerts: alerts.length > 0 ? alerts : defaults.alerts,
     };
@@ -559,7 +569,7 @@ export function normalizePlugins(value: unknown): DevicePluginConfig[] {
   const plugins: DevicePluginConfig[] = [];
   for (const entry of value) {
     const plugin = normalizeOne(entry);
-    if (plugin) plugins.push(plugin);
+    if (plugin && !plugins.some(({ pluginId }) => pluginId === plugin.pluginId)) plugins.push(plugin);
   }
   return plugins;
 }
@@ -683,13 +693,6 @@ export function countByLabelFilter(detections: Array<{ label: string }>, labels?
     if (labelSet.has(detection.label.toLowerCase())) count += 1;
   }
   return count;
-}
-
-export function shouldRun(config: DevicePluginConfig, lastRunAt: Date | null, now: Date): boolean {
-  if (!config.enabled) return false;
-  if (!config.trigger || !lastRunAt) return true;
-  const interval = (config.trigger.intervalSec ?? 600) * 1000;
-  return now.getTime() - lastRunAt.getTime() >= interval;
 }
 
 export function isCooldownElapsed(lastEmittedAt: string | undefined, cooldownSec: number, now: Date): boolean {

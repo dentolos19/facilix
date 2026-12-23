@@ -33,7 +33,7 @@ export class Pruner extends WorkflowEntrypoint<Env> {
       done = round.done;
       rounds++;
     }
-    this.#log.info("pruned expired history", { retentionDays: RETENTION_DAYS, rounds, drained: done, ...total });
+    this.#log.info("history_pruned", { retentionDays: RETENTION_DAYS, rounds, drained: done, ...total });
     return { rounds, drained: done, ...total };
   }
 }

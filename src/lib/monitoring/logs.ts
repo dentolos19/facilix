@@ -114,7 +114,6 @@ export const LOG_TYPES: LogTypeDescriptor[] = [
   },
 ];
 
-const LOG_TYPE_BY_TYPE = new Map(LOG_TYPES.map((lt) => [lt.type, lt]));
 const IMPORTANT_LOG_TYPES = new Set(LOG_TYPES.filter((lt) => lt.important).map((lt) => lt.type));
 
 /** Per-facility settings for which non-important logs become events. */
@@ -135,7 +134,7 @@ export const DEFAULT_FACILITY_SETTINGS: FacilitySettings = {
  * Returns true if a log is important enough to be an event regardless of
  * user preferences. Warnings and errors are always events.
  */
-export function isImportantLog(type: string, severity: LogSeverity): boolean {
+function isImportantLog(type: string, severity: LogSeverity): boolean {
   if (severity === "warn" || severity === "error") return true;
   return IMPORTANT_LOG_TYPES.has(type);
 }
@@ -148,11 +147,6 @@ export function isImportantLog(type: string, severity: LogSeverity): boolean {
 export function shouldShowInGlobalEvents(type: string, severity: LogSeverity, settings: FacilitySettings): boolean {
   if (isImportantLog(type, severity)) return true;
   return settings.globalEvents.enabledLogTypes.includes(type);
-}
-
-/** Lookup a known log descriptor by type. */
-export function getLogDescriptor(type: string): LogTypeDescriptor | undefined {
-  return LOG_TYPE_BY_TYPE.get(type);
 }
 
 /** Group known log types by category, preserving declaration order. */

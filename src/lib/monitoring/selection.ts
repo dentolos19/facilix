@@ -12,7 +12,3 @@ export function isDeviceSelected(selection: MonitoringSelection, deviceId: strin
 export function selectedDeviceId(selection: MonitoringSelection): string | null {
   return selection?.kind === "device" ? selection.deviceId : null;
 }
-
-export function selectedZoneId(selection: MonitoringSelection): string | null {
-  return selection?.kind === "zone" ? selection.zoneId : null;
-}

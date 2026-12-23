@@ -13,7 +13,8 @@
 import { eq } from "drizzle-orm";
 
 import { createDatabase, schema } from "#/lib/database";
-import { createLogger } from "#/lib/logs";
+import { readBody } from "#/lib/http.server";
+import { createLogger, describeError } from "#/lib/logs";
 import {
   getSimulationStream,
   isSampleAsset,
@@ -35,6 +36,8 @@ export const DEFAULT_POLL_SEC = 30;
 export const MIN_POLL_SEC = 5;
 export const MAX_POLL_SEC = 3600;
 export const PULL_TIMEOUT_MS = 10_000;
+/** A reading is a small JSON object, so anything larger is not a sensor. */
+const MAX_PULL_BYTES = 64 * 1024;
 export const RETRY_BASE_MS = 2_000;
 export const RETRY_MAX_MS = 60_000;
 
@@ -165,6 +168,17 @@ export type SensorRead =
   | { value: number; status: string; extra: Record<string, unknown> }
   | { value: null; status: string; extra: Record<string, unknown> };
 
+function isHttpUrl(value: string): boolean {
+  return URL.canParse(value) && ["http:", "https:"].includes(new URL(value).protocol);
+}
+
+/** Drops a URL's credentials and query, which can hold a key, before it reaches an event or the assistant. */
+export function withoutQuery(value: string): string {
+  if (!URL.canParse(value)) return value;
+  const { origin, pathname } = new URL(value);
+  return `${origin}${pathname}`;
+}
+
 export async function readSensor(
   sensor: SensorTarget,
   now: number,
@@ -189,9 +203,11 @@ export async function readSensor(
   if (sensor.dataSource === "http-pull") {
     if (!sensor.pullUrl) return { value: null, status: "no_source", extra: {} };
     try {
+      if (!isHttpUrl(sensor.pullUrl)) return { value: null, status: "invalid_url", extra: {} };
       const response = await fetcher(sensor.pullUrl, { signal: AbortSignal.timeout(PULL_TIMEOUT_MS) });
       if (!response.ok) return { value: null, status: `http_${response.status}`, extra: {} };
-      const data = (await response.json()) as Record<string, unknown>;
+      const body = await readBody(response, MAX_PULL_BYTES);
+      const data = (await body.json()) as Record<string, unknown>;
       const raw = data.value ?? data.reading;
       if (raw === undefined || raw === null) return { value: null, status: "missing_value", extra: {} };
       const value = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() ? Number(raw) : Number.NaN;
@@ -225,7 +241,7 @@ export function sensorEvent(sensor: SensorTarget, read: SensorRead, now: number)
       type: "sensor:error",
       severity: "error",
       message: `Sensor '${sensor.name}' unreachable`,
-      data: { pullUrl: sensor.pullUrl, status: read.status, source: sensor.dataSource },
+      data: { pullUrl: withoutQuery(sensor.pullUrl), status: read.status, source: sensor.dataSource },
     };
   }
 
@@ -347,9 +363,10 @@ export async function runMonitorTick(
   const next: MonitorState = { ...state, sensorAt: { ...state.sensorAt }, failures: 0, retryAt: undefined };
   const db = createDatabase(ctx.env.DATABASE);
 
-  for (const sensor of dueSensors(state, config.sensors, now)) {
+  // At the same time, so a sensor that times out does not hold up the others, the heartbeat, or the recordings.
+  const pollSensor = async (sensor: SensorTarget) => {
     next.sensorAt[sensor.id] = now + sensor.pollIntervalMs;
-    if (sensor.dataSource === "http-push") continue;
+    if (sensor.dataSource === "http-push") return;
     try {
       const read = await readSensor(sensor, now, ctx.fetcher);
       const event = sensorEvent(sensor, read, now);
@@ -362,11 +379,12 @@ export async function runMonitorTick(
         deviceId: sensor.id,
         type: "sensor:error",
         severity: "error",
-        message: `Sensor monitoring error: ${error instanceof Error ? error.message : String(error)}`,
+        message: `Sensor monitoring error: ${describeError(error)}`,
         data: {},
       });
     }
-  }
+  };
+  await Promise.all(dueSensors(state, config.sensors, now).map(pollSensor));
 
   // Drop schedule entries for removed sensors.
   const sensorIds = new Set(config.sensors.map((sensor) => sensor.id));
@@ -387,13 +405,13 @@ export async function runMonitorTick(
       try {
         await recordSampleSegment(ctx, state.facilityId, camera, camera.stream, window);
       } catch (error) {
-        log.error("Segment capture failed", { error: String(error), deviceId: camera.id });
+        log.error("segment_capture_failed", { error, deviceId: camera.id });
         await emit(ctx, state.facilityId, {
           deviceId: camera.id,
           type: "cctv:segment:error",
           severity: "warn",
           message: `Failed to capture segment from '${camera.name}'`,
-          data: { error: error instanceof Error ? error.message : String(error) },
+          data: { error: describeError(error) },
         });
       }
     }
@@ -497,7 +515,7 @@ export async function recordSampleSegment(
       },
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = describeError(error);
     await db
       .update(schema.facilityProcess)
       .set({

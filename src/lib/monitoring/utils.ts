@@ -1,5 +1,3 @@
-import { eq } from "drizzle-orm";
-
 import type { createDatabase } from "#/lib/database";
 import * as schema from "#/lib/database/schema";
 import { createLogger } from "#/lib/logs";
@@ -27,18 +25,6 @@ export interface EventAttachmentInput {
   role?: EventAttachmentRole;
   sortOrder?: number;
   metadata?: Record<string, unknown>;
-}
-
-/**
- * Validate that a deviceId belongs to the given facility and return its row.
- */
-export async function validateDevice(
-  db: ReturnType<typeof createDatabase>,
-  facilityId: string,
-  deviceId: string,
-): Promise<typeof schema.facilityDevice.$inferSelect | null> {
-  const [device] = await db.select().from(schema.facilityDevice).where(eq(schema.facilityDevice.id, deviceId)).limit(1);
-  return device?.facilityId === facilityId ? device : null;
 }
 
 /**
@@ -76,7 +62,7 @@ export async function recordEvent(
       updatedAt: now,
     });
   } catch (err) {
-    log.error("D1 facilityEvent insert failed", { error: String(err), facilityId, type });
+    log.error("event_insert_failed", { error: err, facilityId, type });
     return null;
   }
 
@@ -84,24 +70,26 @@ export async function recordEvent(
   // not drop the event itself.
   if (attachments.length > 0) {
     try {
-      await db
-        .insert(schema.eventAttachment)
-        .values(
-          attachments.map((item, index) => ({
-            eventId: id,
-            assetId: item.assetId,
-            kind: item.kind,
-            variant: item.variant,
-            role: item.role ?? "supporting",
-            sortOrder: item.sortOrder ?? index,
-            metadata: toJsonObject(item.metadata ?? {}),
-            createdAt: now,
-          })),
-        )
-        .onConflictDoNothing();
+      const rows = attachments.map((item, index) => ({
+        eventId: id,
+        assetId: item.assetId,
+        kind: item.kind,
+        variant: item.variant,
+        role: item.role ?? "supporting",
+        sortOrder: item.sortOrder ?? index,
+        metadata: toJsonObject(item.metadata ?? {}),
+        createdAt: now,
+      }));
+      // A row binds nine parameters, and D1 allows 100 per statement.
+      for (let i = 0; i < rows.length; i += 10) {
+        await db
+          .insert(schema.eventAttachment)
+          .values(rows.slice(i, i + 10))
+          .onConflictDoNothing();
+      }
     } catch (err) {
-      log.error("D1 eventAttachment insert failed", {
-        error: String(err),
+      log.error("event_attachment_insert_failed", {
+        error: err,
         eventId: id,
         attachmentCount: attachments.length,
       });
@@ -112,23 +100,11 @@ export async function recordEvent(
   try {
     await observer.recordEvent(deviceId ?? facilityId, type, JSON.stringify({ level: severity, message, ...data }));
   } catch (err) {
-    log.error("Observer recordEvent failed", { error: String(err), deviceId, type });
+    log.error("event_broadcast_failed", { error: err, deviceId, type });
     // Don't return null - D1 write succeeded, broadcast is best-effort
   }
 
   return id;
-}
-
-/**
- * Validate that a sensor type is valid and return the device row.
- */
-export async function validateSensorDevice(
-  db: ReturnType<typeof createDatabase>,
-  facilityId: string,
-  deviceId: string,
-): Promise<typeof schema.facilityDevice.$inferSelect | null> {
-  const device = await validateDevice(db, facilityId, deviceId);
-  return device?.type === "Sensor" ? device : null;
 }
 
 /**
@@ -173,7 +149,7 @@ export async function recordSensorReading(
     });
     return id;
   } catch (err) {
-    log.error("D1 sensorReading insert failed", { error: String(err), facilityId, deviceId });
+    log.error("sensor_reading_insert_failed", { error: err, facilityId, deviceId });
     return null;
   }
 }
