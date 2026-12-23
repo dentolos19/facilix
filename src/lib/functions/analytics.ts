@@ -5,6 +5,7 @@ import { and, count, desc, eq, getTableColumns, gte, inArray, max, sql } from "d
 import { createDatabase, schema } from "#/lib/database";
 import { formatCount, formatMeasurement } from "#/lib/format";
 import { requireFacilityAccess } from "#/lib/functions/access";
+import { REPEATED_TYPES } from "#/lib/functions/events";
 import { handleErrors } from "#/lib/functions/middleware";
 import { HttpError } from "#/lib/http.server";
 import { type DeviceStatus, isReporting, loadDeviceStatuses } from "#/lib/monitoring/device-status";
@@ -323,11 +324,16 @@ export const getFacilityAnalytics = createServerFn({ method: "GET" })
         .where(eq(event.facilityId, facilityId))
         .orderBy(desc(event.createdAt))
         .limit(ALERT_LIMIT),
+      // A repeating cause shows once, as its newest event, so it cannot push other alerts off the list. SQLite takes
+      // the other columns of a `max()` query from the row that holds the maximum.
       db
-        .select(alertColumns)
+        .select({ ...alertColumns, latest: max(event.createdAt) })
         .from(event)
         .where(and(eventsInRange, inArray(event.severity, ["error", "warn"])))
-        .orderBy(desc(event.createdAt))
+        .groupBy(
+          sql`case when ${inArray(event.type, [...REPEATED_TYPES])} then ${event.deviceId} || ${event.type} else ${event.id} end`,
+        )
+        .orderBy(desc(max(event.createdAt)))
         .limit(ALERT_LIMIT),
       db
         .select({ message: event.message })
@@ -352,10 +358,14 @@ export const getFacilityAnalytics = createServerFn({ method: "GET" })
     const anomalyCount = eventTypeCounts.get("cctv:anomaly") ?? 0;
     const criticalCount = eventSeverityCounts.get("error") ?? 0;
 
-    const toAlert = (row: (typeof recentEventRows)[number]): RecentAlert => ({
-      ...row,
-      deviceName: row.deviceId ? (deviceNameMap.get(row.deviceId) ?? null) : null,
-      createdAt: row.createdAt.toISOString(),
+    const toAlert = ({ id, severity, type, message, deviceId, createdAt }: (typeof recentEventRows)[number]) => ({
+      id,
+      severity,
+      type,
+      message,
+      deviceId,
+      deviceName: deviceId ? (deviceNameMap.get(deviceId) ?? null) : null,
+      createdAt: createdAt.toISOString(),
     });
 
     // ── 5. Sensor readings ──────────────────────────────────────────────

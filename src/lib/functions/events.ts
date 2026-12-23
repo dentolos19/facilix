@@ -186,7 +186,7 @@ function extractEventFindings(event: FacilityEventRow): JsonValue[] {
 }
 
 /** Repeated by the monitor on every check while the cause lasts. */
-const REPEATED_TYPES = new Set(["cctv:segment:error", "sensor:alert", "sensor:error"]);
+export const REPEATED_TYPES = new Set(["cctv:segment:error", "sensor:alert", "sensor:error"]);
 
 function getIncidentKey(event: FacilityEventView): string | null {
   if (REPEATED_TYPES.has(event.type)) return event.type;

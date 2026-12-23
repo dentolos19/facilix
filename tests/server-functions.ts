@@ -351,6 +351,18 @@ test("analytics count every event and list what needs attention, whatever came a
   expect((await getDevice({ data: { id: "our-device" } })).status).toBe("error");
 });
 
+test("a sensor that keeps failing takes one place among the alerts", async () => {
+  const now = Date.now();
+  const insert = sqlite.prepare(
+    "INSERT INTO facility_events (id, facility_id, device_id, severity, type, message, data, created_at, updated_at) VALUES (?, 'ours', 'our-device', 'error', ?, 'm', '{}', ?, 0)",
+  );
+  insert.run("intruder", "cctv:detection:alert", now - 3_600_000);
+  for (let index = 0; index < 40; index++) insert.run(`failure-${index}`, "sensor:error", now - index * 30_000);
+
+  const { priorityAlerts } = await getFacilityAnalytics({ data: { facilityId: "ours" } });
+  expect(priorityAlerts.map(({ id }) => id)).toEqual(["failure-0", "intruder"]);
+});
+
 test("a sensor's history has its highest reading for each step", async () => {
   const insert = sqlite.prepare(
     "INSERT INTO sensor_readings (id, facility_id, device_id, sensor_type, value, unit, timestamp, created_at) VALUES (?, 'ours', 'our-device', 't', ?, 'C', ?, 0)",
