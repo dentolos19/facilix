@@ -1,52 +1,29 @@
-import { ActivityIcon, AlertTriangleIcon, CheckCircleIcon, CpuIcon, LayersIcon, WifiOffIcon } from "lucide-react";
-
+import { ChatCard } from "#/components/chat/chat-card";
+import { TONE_TEXT } from "#/components/status-indicator";
 import type { UiFacilitySummary } from "#/lib/chat/ui";
+import { cn } from "#/lib/utils";
 
 export function FacilitySummaryCard({ data }: { data: UiFacilitySummary }) {
-  const healthColor =
-    data.healthScore >= 90 ? "text-green-500" : data.healthScore >= 70 ? "text-amber-500" : "text-red-500";
+  const figures = [
+    { label: "Health", value: data.healthScore === null ? "No Data" : `${data.healthScore}%` },
+    { label: "Zones", value: data.zoneCount },
+    { label: "Devices", value: data.deviceCount },
+    { label: "Reporting", value: data.onlineCount },
+    { isUrgent: data.errorCount > 0, label: "Faults", value: data.errorCount },
+    { isUrgent: data.offlineCount > 0, label: "Offline", value: data.offlineCount },
+  ];
 
   return (
-    <div className="my-2 flex flex-col gap-3 rounded-lg border border-border p-4">
-      <div className="flex items-center justify-between">
-        <h3 className="text-sm font-medium">{data.facilityName}</h3>
-        <span className={`text-2xl font-bold tabular-nums ${healthColor}`}>{data.healthScore}%</span>
-      </div>
-
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Metric icon={CpuIcon} label="Devices" value={data.deviceCount} />
-        <Metric icon={LayersIcon} label="Zones" value={data.zoneCount} />
-        <Metric icon={CheckCircleIcon} label="Online" value={data.onlineCount} valueClass="text-green-500" />
-        {data.errorCount > 0 ? (
-          <Metric icon={AlertTriangleIcon} label="Errors" value={data.errorCount} valueClass="text-red-500" />
-        ) : data.offlineCount > 0 ? (
-          <Metric icon={WifiOffIcon} label="Offline" value={data.offlineCount} valueClass="text-amber-500" />
-        ) : (
-          <Metric icon={ActivityIcon} label="Health" value={`${data.healthScore}%`} valueClass="text-green-500" />
-        )}
-      </div>
-    </div>
-  );
-}
-
-function Metric({
-  icon: Icon,
-  label,
-  value,
-  valueClass,
-}: {
-  icon: React.ComponentType<{ className?: string }>;
-  label: string;
-  value: string | number;
-  valueClass?: string;
-}) {
-  return (
-    <div className="flex items-center gap-2 rounded border border-border/50 bg-muted/20 px-3 py-2">
-      <Icon className="size-4 shrink-0 text-muted-foreground" />
-      <div className="min-w-0">
-        <p className="text-[10px] leading-tight text-muted-foreground">{label}</p>
-        <p className={`text-sm font-semibold tabular-nums ${valueClass ?? "text-foreground"}`}>{value}</p>
-      </div>
-    </div>
+    <ChatCard className="p-4">
+      <h3 className="text-sm font-medium">{data.facilityName}</h3>
+      <dl className="mt-3 grid grid-cols-3 gap-x-4 gap-y-3 @lg/chat:grid-cols-6">
+        {figures.map(({ isUrgent, label, value }) => (
+          <div key={label}>
+            <dt className="text-xs text-muted-foreground">{label}</dt>
+            <dd className={cn("text-base font-semibold tabular-nums", isUrgent && TONE_TEXT.critical)}>{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </ChatCard>
   );
 }

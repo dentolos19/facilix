@@ -1,78 +1,74 @@
+import { Link } from "@tanstack/react-router";
 import { ActivityIcon } from "lucide-react";
+import { Line, LineChart, YAxis } from "recharts";
 
-import type { UiSensorHistory } from "#/lib/chat/ui";
+import { ChatCardEmpty, ChatCardList } from "#/components/chat/chat-card";
+import { ChartContainer } from "#/components/ui/chart";
+import type { UiSensorHistory, UiSensorHistoryEntry } from "#/lib/chat/ui";
+import { formatLabel, formatMeasurement, formatRelativeInline } from "#/lib/format";
 
-const STATUS_COLORS: Record<string, string> = {
-  ok: "text-green-500",
-  degraded: "text-amber-500",
-  offline: "text-red-500",
-  error: "text-red-500",
-};
+const LIMIT = 6;
+const CONFIG = { value: { color: "var(--foreground)", label: "Value" } };
 
 export function SensorHistoryCard({ data }: { data: UiSensorHistory }) {
-  if (data.readings.length === 0) {
-    return (
-      <div className="my-2 flex flex-col items-center gap-2 rounded-lg border border-border bg-muted/10 p-6 text-center">
-        <ActivityIcon className="size-6 text-muted-foreground/40" />
-        <p className="text-[11px] text-muted-foreground">No sensor readings available</p>
-      </div>
-    );
-  }
+  if (data.readings.length === 0) return <ChatCardEmpty icon={ActivityIcon}>No readings match.</ChatCardEmpty>;
 
-  const grouped = new Map<string, typeof data.readings>();
-  for (const r of data.readings) {
-    const key = r.deviceName;
-    if (!grouped.has(key)) grouped.set(key, []);
-    grouped.get(key)!.push(r);
+  const byDevice = new Map<string, UiSensorHistoryEntry[]>();
+  for (const reading of data.readings) {
+    byDevice.set(reading.deviceId, [...(byDevice.get(reading.deviceId) ?? []), reading]);
   }
+  // The newest reading comes first.
+  const sensors = [...byDevice].map(([id, readings]) => ({
+    highest: Math.max(...readings.map((reading) => reading.value)),
+    id,
+    latest: readings[0],
+    lowest: Math.min(...readings.map((reading) => reading.value)),
+    readings: [...readings].reverse(),
+  }));
 
   return (
-    <div className="my-2 overflow-hidden rounded-lg border border-border">
-      <div className="flex flex-col divide-y divide-border">
-        {Array.from(grouped.entries()).map(([deviceName, readings]) => {
-          const latest = readings[0];
-          const values = readings.slice(0, 20);
-          const maxVal = Math.max(...values.map((v) => v.value), 1);
-          return (
-            <div className="px-3 py-2.5" key={deviceName}>
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium">{deviceName}</span>
-                <span className={`text-xs font-semibold tabular-nums ${STATUS_COLORS[latest.status] ?? ""}`}>
-                  {latest.value.toFixed(1)}
-                  {latest.unit}
-                </span>
-              </div>
-              <p className="mt-0.5 text-[10px] text-muted-foreground">
-                {latest.sensorType}
-                {latest.batteryPct != null && ` · Battery ${latest.batteryPct.toFixed(0)}%`}
-              </p>
-              {values.length > 1 && (
-                <div className="mt-1.5 flex items-end gap-0.5" style={{ height: 32 }}>
-                  {values.map((r, i) => {
-                    const pct = (r.value / maxVal) * 100;
-                    return (
-                      <div
-                        className="w-full rounded-t"
-                        key={r.timestamp}
-                        style={{
-                          height: `${Math.max(pct, 4)}%`,
-                          backgroundColor:
-                            r.status === "ok"
-                              ? "var(--color-green-500, #22c55e)"
-                              : r.status === "degraded"
-                                ? "var(--color-amber-500, #f59e0b)"
-                                : "var(--color-red-500, #ef4444)",
-                          opacity: 0.6 + 0.4 * ((i + 1) / values.length),
-                        }}
-                      />
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-    </div>
+    <ChatCardList
+      items={sensors}
+      limit={LIMIT}
+      renderItem={({ highest, id, latest, lowest, readings }) => (
+        <Link
+          className="flex min-h-12 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          params={{ id }}
+          to="/device/$id"
+        >
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-medium">{latest.deviceName}</span>
+            <span className="block text-xs text-muted-foreground">
+              {formatLabel(latest.sensorType)}, {formatRelativeInline(latest.timestamp)}
+            </span>
+          </span>
+          {readings.length > 1 ? (
+            <ChartContainer aria-hidden className="aspect-auto h-9 w-16 @md/chat:w-28" config={CONFIG}>
+              <LineChart accessibilityLayer={false} data={readings} margin={{ bottom: 2, left: 2, right: 2, top: 2 }}>
+                <YAxis domain={["dataMin", "dataMax"]} hide />
+                <Line
+                  dataKey="value"
+                  dot={false}
+                  isAnimationActive={false}
+                  stroke="var(--color-value)"
+                  strokeWidth={1.5}
+                  type="linear"
+                />
+              </LineChart>
+            </ChartContainer>
+          ) : null}
+          <span className="text-right">
+            <span className="block text-sm font-medium tabular-nums">
+              {formatMeasurement(latest.value, latest.unit)}
+            </span>
+            {highest > lowest ? (
+              <span className="block text-xs text-muted-foreground tabular-nums">
+                {formatMeasurement(lowest, latest.unit)} to {formatMeasurement(highest, latest.unit)}
+              </span>
+            ) : null}
+          </span>
+        </Link>
+      )}
+    />
   );
 }

@@ -1,38 +1,30 @@
-import { ExternalLinkIcon, EyeIcon } from "lucide-react";
+import { ExternalLinkIcon } from "lucide-react";
 
+import { ChatCard } from "#/components/chat/chat-card";
+import { Media } from "#/components/chat/media-gallery-card";
+import { Button } from "#/components/ui/button";
 import type { UiMediaInspection } from "#/lib/chat/ui";
 
 export function MediaInspectionCard({ data }: { data: UiMediaInspection }) {
-  const isImage = data.assetType.startsWith("image/");
-  const isVideo = data.assetType.startsWith("video/");
-  const canPreview = isImage || isVideo;
+  const kind = data.assetType.startsWith("video/") ? "video" : data.assetType.startsWith("image/") ? "image" : null;
 
   return (
-    <div className="my-2 flex flex-col gap-3 rounded-lg border border-border p-3">
-      <div className="flex items-center gap-2">
-        <EyeIcon className="size-4 text-muted-foreground" />
-        <span className="text-xs font-medium">Media Inspection</span>
-        <a
-          className="ml-auto text-muted-foreground transition-colors hover:text-foreground"
-          href={data.assetUrl}
-          rel="noopener noreferrer"
-          target="_blank"
-        >
-          <ExternalLinkIcon className="size-3.5" />
-        </a>
+    <ChatCard>
+      <div className="flex items-center justify-between border-b py-1 pr-1 pl-4">
+        <h3 className="text-sm font-medium">Inspected {kind === "video" ? "Recording" : "Image"}</h3>
+        <Button asChild size="icon" variant="ghost">
+          <a aria-label="Open the File in a New Tab" href={data.assetUrl} rel="noopener noreferrer" target="_blank">
+            <ExternalLinkIcon />
+          </a>
+        </Button>
       </div>
-
-      <p className="text-[11px] leading-relaxed text-muted-foreground">{data.answer}</p>
-
-      {canPreview && (
-        <div className="relative aspect-video overflow-hidden rounded border border-border bg-muted/10">
-          {isVideo ? (
-            <video className="size-full object-contain" controls playsInline preload="metadata" src={data.assetUrl} />
-          ) : (
-            <img alt={data.assetName} className="size-full object-contain" loading="lazy" src={data.assetUrl} />
-          )}
-        </div>
-      )}
-    </div>
+      {kind ? (
+        <Media
+          className="aspect-video w-full border-b bg-muted object-contain"
+          media={{ kind, name: data.assetName, url: data.assetUrl }}
+        />
+      ) : null}
+      <p className="px-4 py-3 text-sm leading-relaxed">{data.answer}</p>
+    </ChatCard>
   );
 }

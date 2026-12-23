@@ -8,7 +8,7 @@ export interface UiFacilitySummary {
   errorCount: number;
   offlineCount: number;
   eventCount: number;
-  healthScore: number;
+  healthScore: number | null;
 }
 
 export interface UiFacilityMapItem {

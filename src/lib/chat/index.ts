@@ -1,34 +1,16 @@
 import { toolDefinition } from "@tanstack/ai";
 import { env } from "cloudflare:workers";
-import { and, count, desc, eq, gte, like, lt, or } from "drizzle-orm";
+import { and, count, desc, eq, getTableColumns, gte, like, lt, max, or } from "drizzle-orm";
 import { z } from "zod";
 
 import { summarizeImage, summarizeVideo } from "#/lib/ai";
 import type { UiPayload } from "#/lib/chat/ui";
 import { createDatabase, idList, schema } from "#/lib/database";
 import { HttpError, logError } from "#/lib/http.server";
+import { isReporting, loadDeviceStatuses } from "#/lib/monitoring/device-status";
+import { assessHealth } from "#/lib/monitoring/health";
 import { withoutQuery } from "#/lib/monitoring/monitor";
 import type { JsonObject } from "#/routes/(platform)/facility.$id/-helpers/types";
-
-function deviceStatusCounts(devices: Array<{ status: string }>): {
-  online: number;
-  offline: number;
-  error: number;
-  degraded: number;
-} {
-  let online = 0;
-  let offline = 0;
-  let error = 0;
-  let degraded = 0;
-  for (const d of devices) {
-    if (d.status === "online") online++;
-    else if (d.status === "offline") offline++;
-    else if (d.status === "error") error++;
-    else if (d.status === "degraded") degraded++;
-    else online++;
-  }
-  return { online, offline, error, degraded };
-}
 
 const emptyInput = z.object({});
 
@@ -127,29 +109,41 @@ export function createChatTools(facilityId: string) {
   const getFacilityOverview = getFacilityOverviewDefinition.server(
     safely("get_facility_overview", async () => {
       const db = createDatabase(env.DATABASE);
-      const [facilityRows, zones, devices, sensorReadings, eventCounts] = await Promise.all([
+      const [facilityRows, zones, deviceRows, sensorReadings, eventCounts, criticalCounts] = await Promise.all([
         db.select().from(schema.facility).where(eq(schema.facility.id, facilityId)).limit(1),
         db.select().from(schema.facilityZone).where(eq(schema.facilityZone.facilityId, facilityId)),
         db.select().from(schema.facilityDevice).where(eq(schema.facilityDevice.facilityId, facilityId)),
         db
-          .select()
+          // SQLite takes the other columns of a `max()` query from the row that holds the maximum.
+          .select({ ...getTableColumns(schema.sensorReading), latest: max(schema.sensorReading.timestamp) })
           .from(schema.sensorReading)
           .where(eq(schema.sensorReading.facilityId, facilityId))
-          .orderBy(desc(schema.sensorReading.timestamp))
-          .limit(1000),
+          .groupBy(schema.sensorReading.deviceId),
         db.select({ count: count() }).from(schema.facilityEvent).where(eq(schema.facilityEvent.facilityId, facilityId)),
+        db
+          .select({ count: count() })
+          .from(schema.facilityEvent)
+          .where(
+            and(
+              eq(schema.facilityEvent.facilityId, facilityId),
+              eq(schema.facilityEvent.severity, "error"),
+              gte(schema.facilityEvent.createdAt, new Date(Date.now() - 86_400_000)),
+            ),
+          ),
       ]);
 
       const facility = facilityRows[0];
       if (!facility) throw new HttpError(404, "Facility not found.");
 
-      const latestReadingByDevice = new Map<string, (typeof sensorReadings)[number]>();
-      for (const reading of sensorReadings) {
-        if (!latestReadingByDevice.has(reading.deviceId)) latestReadingByDevice.set(reading.deviceId, reading);
-      }
+      const statuses = await loadDeviceStatuses(db, facilityId, deviceRows);
+      const devices = deviceRows.map((device) => ({ ...device, status: statuses.get(device.id) ?? "unknown" }));
+      const latestReadingByDevice = new Map(sensorReadings.map((reading) => [reading.deviceId, reading]));
 
       const zoneNames = new Map(zones.map((zone) => [zone.id, zone.name]));
-      const counts = deviceStatusCounts(devices);
+      const { healthScore } = assessHealth(
+        devices.map((device) => device.status),
+        criticalCounts[0]?.count ?? 0,
+      );
       const eventCount = eventCounts[0]?.count ?? 0;
       const layoutItems = (facility.data?.items ?? []).map((lay) => ({
         id: lay.id,
@@ -221,9 +215,6 @@ export function createChatTools(facilityId: string) {
         };
       });
 
-      const healthScore =
-        devices.length === 0 ? 100 : Math.round(((counts.online + counts.degraded * 0.5) / devices.length) * 100);
-
       const ui: UiPayload[] = [
         {
           kind: "facility-summary",
@@ -231,9 +222,9 @@ export function createChatTools(facilityId: string) {
             facilityName: facility.name,
             zoneCount: zones.length,
             deviceCount: devices.length,
-            onlineCount: counts.online,
-            errorCount: counts.error,
-            offlineCount: counts.offline,
+            onlineCount: devices.filter((device) => isReporting(device.status)).length,
+            errorCount: devices.filter((device) => device.status === "error").length,
+            offlineCount: devices.filter((device) => device.status === "offline").length,
             eventCount,
             healthScore,
           },
@@ -539,7 +530,7 @@ export function createChatTools(facilityId: string) {
                   kind: mediaKind(m.type),
                   source: "detection",
                   deviceId: row.deviceId,
-                  name: `Frame ${m.name}`,
+                  name: m.name,
                   url: m.url,
                   createdAt: toIso(row.createdAt),
                 },
@@ -548,7 +539,7 @@ export function createChatTools(facilityId: string) {
             ...eventMedia.map((attachment) => {
               const m = media(attachment.assetId);
               return {
-                id: attachment.eventId ? `event-${attachment.eventId}` : m.assetId,
+                id: `event-${attachment.eventId}-${attachment.assetId}`,
                 kind: mediaKind(
                   attachment.kind === "video"
                     ? "video/"

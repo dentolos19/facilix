@@ -1,92 +1,126 @@
-import { AlertTriangleIcon, VideoIcon } from "lucide-react";
+import { ImageOffIcon, ImagesIcon, VideoIcon } from "lucide-react";
 import { useState } from "react";
 
-import { Dialog, DialogContent } from "#/components/ui/dialog";
+import { ChatCard, ChatCardEmpty } from "#/components/chat/chat-card";
+import { StateMessage } from "#/components/state-message";
+import { Button } from "#/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "#/components/ui/dialog";
 import type { UiMediaEntry, UiMediaGallery } from "#/lib/chat/ui";
+import { formatDateTime, formatDuration, formatExact } from "#/lib/format";
+
+const LIMIT = 12;
+
+const SOURCE_LABEL: Record<UiMediaEntry["source"], string> = {
+  detection: "Detection",
+  event: "Event",
+  recording: "Recording",
+};
 
 export function MediaGalleryCard({ data }: { data: UiMediaGallery }) {
   const [preview, setPreview] = useState<UiMediaEntry | null>(null);
+  const [isExpanded, setIsExpanded] = useState(false);
 
   if (data.entries.length === 0) {
-    return (
-      <div className="my-2 flex flex-col items-center gap-2 rounded-lg border border-border bg-muted/10 p-6 text-center">
-        <VideoIcon className="size-6 text-muted-foreground/40" />
-        <p className="text-[11px] text-muted-foreground">No media available</p>
-      </div>
-    );
+    return <ChatCardEmpty icon={ImagesIcon}>No recordings or images match.</ChatCardEmpty>;
   }
 
-  const entries = data.entries.slice(0, 12);
+  const entries = isExpanded ? data.entries : data.entries.slice(0, LIMIT);
 
   return (
     <>
-      <div className="my-2 rounded-lg border border-border">
-        <div className="grid grid-cols-3 gap-1 p-1 sm:grid-cols-4">
-          {entries.map((entry) => (
-            <button
-              aria-label={`View ${entry.name}`}
-              className="group relative aspect-video overflow-hidden rounded border border-border bg-muted/20 transition-colors hover:bg-muted/40"
-              key={entry.id}
-              onClick={() => setPreview(entry)}
-              type="button"
-            >
-              {entry.kind === "video" ? (
-                <div className="flex size-full flex-col items-center justify-center gap-1">
-                  <VideoIcon className="size-5 text-muted-foreground" />
-                  <span className="text-[8px] text-muted-foreground">
-                    {entry.durationSec ? `${entry.durationSec}s` : "Video"}
-                  </span>
-                </div>
-              ) : (
-                <img
-                  alt={entry.name}
-                  className="size-full object-cover"
-                  loading="lazy"
-                  onError={(e) => {
-                    (e.currentTarget as HTMLImageElement).style.display = "none";
-                  }}
-                  src={entry.url}
-                />
-              )}
-              {entry.source === "detection" && (
-                <span className="absolute top-1 right-1 rounded bg-primary/80 px-1 py-0.5 text-[7px] text-white">
-                  AI
+      <ChatCard>
+        <ul className="grid grid-cols-2 gap-px bg-border @md/chat:grid-cols-3 @xl/chat:grid-cols-4">
+          {entries.map((entry, index) => (
+            <li className="bg-card" key={`${entry.id}-${index}`}>
+              <button
+                className="block w-full text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                onClick={() => setPreview(entry)}
+                type="button"
+              >
+                <span className="flex aspect-video items-center justify-center overflow-hidden bg-muted text-muted-foreground">
+                  <Thumbnail entry={entry} />
                 </span>
-              )}
-            </button>
+                <span className="block px-2 py-1.5 text-xs">
+                  <span className="block font-medium">
+                    {SOURCE_LABEL[entry.source]}
+                    {entry.durationSec ? `, ${formatDuration(entry.durationSec)}` : null}
+                  </span>
+                  <time className="block text-muted-foreground" dateTime={entry.createdAt}>
+                    {formatDateTime(entry.createdAt)}
+                  </time>
+                </span>
+              </button>
+            </li>
           ))}
-        </div>
-        {data.entries.length > 12 && (
-          <div className="border-t border-border/50 bg-muted/20 px-3 py-1.5 text-center">
-            <span className="text-[10px] text-muted-foreground">{data.entries.length} media files total</span>
-          </div>
-        )}
-      </div>
+        </ul>
+        {data.entries.length > LIMIT ? (
+          <Button
+            className="w-full border-t border-t-border"
+            onClick={() => setIsExpanded(!isExpanded)}
+            variant="ghost"
+          >
+            {isExpanded ? "Show Fewer" : `Show All ${data.entries.length}`}
+          </Button>
+        ) : null}
+      </ChatCard>
 
-      <Dialog
-        onOpenChange={(open) => {
-          if (!open) setPreview(null);
-        }}
-        open={preview !== null}
-      >
-        <DialogContent className="flex h-[85vh] w-[min(94vw,80rem)] max-w-none flex-col items-center justify-center gap-2 p-4 sm:max-w-none">
-          {preview?.kind === "video" ? (
-            <video className="max-h-full max-w-full object-contain" controls playsInline src={preview.url} />
-          ) : preview ? (
-            <img
-              alt={preview.name}
-              className="max-h-full max-w-full object-contain"
-              onError={(e) => {
-                (e.currentTarget as HTMLImageElement).src = "";
-              }}
-              src={preview.url}
-            />
-          ) : (
-            <AlertTriangleIcon className="size-8 text-muted-foreground" />
-          )}
-          {preview && <p className="text-[11px] text-muted-foreground">{preview.name}</p>}
+      <Dialog onOpenChange={(open) => !open && setPreview(null)} open={preview !== null}>
+        <DialogContent className="flex max-h-[calc(100dvh-2rem-var(--concept-notice-height))] flex-col sm:max-w-[min(64rem,calc(100%-2rem))]">
+          {preview ? (
+            <>
+              <DialogHeader>
+                <DialogTitle>{SOURCE_LABEL[preview.source]}</DialogTitle>
+                <DialogDescription>{formatExact(preview.createdAt)}</DialogDescription>
+              </DialogHeader>
+              <Media className="min-h-0 w-full flex-1 bg-muted object-contain" key={preview.id} media={preview} />
+            </>
+          ) : null}
         </DialogContent>
       </Dialog>
     </>
+  );
+}
+
+function Thumbnail({ entry }: { entry: UiMediaEntry }) {
+  const [hasFailed, setHasFailed] = useState(false);
+  if (entry.kind === "video") return <VideoIcon aria-hidden className="size-6" />;
+  if (hasFailed) return <ImageOffIcon aria-hidden className="size-6" />;
+  return (
+    <img alt="" className="size-full object-cover" loading="lazy" onError={() => setHasFailed(true)} src={entry.url} />
+  );
+}
+
+interface MediaProps {
+  className: string;
+  media: Pick<UiMediaEntry, "kind" | "name" | "url">;
+}
+
+/** A recording or image in full, or a message when its file no longer loads. */
+export function Media({ className, media }: MediaProps) {
+  const [hasFailed, setHasFailed] = useState(false);
+
+  if (hasFailed) {
+    return (
+      <StateMessage
+        className="min-h-48"
+        description="It may have been deleted or be past the facility's retention period."
+        icon={ImageOffIcon}
+        title="Unable to Load the File"
+      />
+    );
+  }
+
+  return media.kind === "video" ? (
+    <video
+      aria-label={media.name}
+      className={className}
+      controls
+      onError={() => setHasFailed(true)}
+      playsInline
+      preload="metadata"
+      src={media.url}
+    />
+  ) : (
+    <img alt={media.name} className={className} onError={() => setHasFailed(true)} src={media.url} />
   );
 }

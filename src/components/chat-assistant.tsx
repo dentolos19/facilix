@@ -1,5 +1,3 @@
-"use client";
-
 import { type UIMessage } from "@tanstack/ai-react";
 import {
   ActivityIcon,
@@ -12,12 +10,14 @@ import {
   SearchIcon,
   SendIcon,
   SquareIcon,
-  TrashIcon,
+  Trash2Icon,
   XIcon,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Streamdown } from "streamdown";
 
+import { ConfirmDialog } from "#/components/confirm-dialog";
+import { severityStyle } from "#/components/status-indicator";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "#/components/ui/accordion";
 import { Bubble, BubbleContent } from "#/components/ui/bubble";
 import { Button } from "#/components/ui/button";
@@ -35,6 +35,7 @@ import {
   MessageScrollerViewport,
 } from "#/components/ui/message-scroller";
 import { useFacilityChat } from "#/hooks/use-chat";
+import { chatErrorMessage } from "#/lib/chat/errors";
 import type { UiPayload } from "#/lib/chat/ui";
 import { cn } from "#/lib/utils";
 
@@ -60,9 +61,9 @@ const MARKDOWN_COMPONENTS = {
 };
 
 const SUGGESTED_QUESTIONS = [
-  "Show me the facility layout and device map",
+  "Show me the map and its devices",
   "What needs my attention right now?",
-  "Summarize recent safety events",
+  "Summarize the latest events",
   "Which sensors look unusual?",
 ];
 
@@ -125,15 +126,12 @@ function toolDetail(part: ToolCallPart): string | null {
   const input = toolInput(part);
   if (part.name === "search_facility_events") {
     const query = typeof input.query === "string" ? input.query : null;
-    const severity = typeof input.severity === "string" ? input.severity : null;
+    const severity = typeof input.severity === "string" ? severityStyle(input.severity).label : null;
     return (
-      [query ? `\u201c${query}\u201d` : null, severity ? `${severity} severity` : null]
+      [severity ? `${severity} events` : null, query ? `matching \u201c${query}\u201d` : null]
         .filter(Boolean)
-        .join(" \u00b7 ") || null
+        .join(" ") || null
     );
-  }
-  if (part.name === "get_sensor_history" && typeof input.deviceId === "string") {
-    return `Device ${input.deviceId}`;
   }
   if (part.name === "inspect_facility_media") {
     return typeof input.question === "string" ? input.question : null;
@@ -182,9 +180,7 @@ function ActivityDetails({
         <div className="flex flex-col gap-2 text-xs leading-relaxed text-muted-foreground">
           {thinkingParts.map((part, index) => (
             <div className="whitespace-pre-wrap" key={`${messageId}-thinking-${index}`}>
-              <Streamdown components={MARKDOWN_COMPONENTS}>
-                {part.content || "Reasoning through the facility data\u2026"}
-              </Streamdown>
+              <Streamdown components={MARKDOWN_COMPONENTS}>{part.content || "Thinking\u2026"}</Streamdown>
             </div>
           ))}
         </div>
@@ -205,7 +201,7 @@ function ActivityDetails({
                   ) : complete ? (
                     <Icon />
                   ) : (
-                    <LoaderCircleIcon className="animate-spin" />
+                    <LoaderCircleIcon className="animate-spin motion-reduce:animate-none" />
                   )}
                 </MarkerIcon>
                 <MarkerContent className="flex flex-col gap-0.5">
@@ -243,12 +239,12 @@ function AssistantActivity({
   const summary = activeTool
     ? toolPresentation(activeTool.name).activeLabel
     : failed
-      ? "Finished with some unavailable data"
+      ? "Some data was unavailable"
       : toolParts.length > 1
         ? "Reviewed facility data"
         : lastTool
           ? toolPresentation(lastTool.name).completeLabel
-          : "Reasoned about your request";
+          : "Thought about your question";
   const active = Boolean(activeTool) || isWorking;
 
   if (active) {
@@ -256,7 +252,7 @@ function AssistantActivity({
       <div className="flex max-w-xl flex-col gap-3 py-1">
         <Marker>
           <MarkerIcon>
-            <LoaderCircleIcon className="animate-spin" />
+            <LoaderCircleIcon className="animate-spin motion-reduce:animate-none" />
           </MarkerIcon>
           <MarkerContent>
             <span className="shimmer">{summary}</span>
@@ -281,7 +277,7 @@ function AssistantActivity({
   );
 }
 
-function UiRenderer({ payloads }: { payloads: UiPayload[] }) {
+function UiRenderer({ facilityId, payloads }: { facilityId: string; payloads: UiPayload[] }) {
   return (
     <>
       {payloads.map((payload, index) => {
@@ -295,7 +291,7 @@ function UiRenderer({ payloads }: { payloads: UiPayload[] }) {
           case "sensor-history":
             return <SensorHistoryCard data={payload.data} key={`ui-${index}`} />;
           case "event-list":
-            return <EventListCard data={payload.data} key={`ui-${index}`} />;
+            return <EventListCard data={payload.data} facilityId={facilityId} key={`ui-${index}`} />;
           case "media-gallery":
             return <MediaGalleryCard data={payload.data} key={`ui-${index}`} />;
           case "media-inspection":
@@ -308,7 +304,14 @@ function UiRenderer({ payloads }: { payloads: UiPayload[] }) {
   );
 }
 
-function ChatMessage({ message, isLatest, isLoading }: { message: UIMessage; isLatest: boolean; isLoading: boolean }) {
+interface ChatMessageProps {
+  facilityId: string;
+  isLatest: boolean;
+  isLoading: boolean;
+  message: UIMessage;
+}
+
+function ChatMessage({ facilityId, isLatest, isLoading, message }: ChatMessageProps) {
   const isUser = message.role === "user";
   const textParts = message.parts.filter(
     (part): part is Extract<MessagePart, { type: "text" }> => part.type === "text",
@@ -344,13 +347,13 @@ function ChatMessage({ message, isLatest, isLoading }: { message: UIMessage; isL
           }
           return (
             <Bubble key={`${message.id}-text-${index}`} variant="ghost">
-              <BubbleContent className="prose prose-sm max-w-none text-[0.9375rem] leading-7 dark:prose-invert">
+              <BubbleContent className="prose prose-sm max-w-none text-[0.9375rem] leading-7 prose-neutral dark:prose-invert">
                 <Streamdown components={MARKDOWN_COMPONENTS}>{part.content}</Streamdown>
               </BubbleContent>
             </Bubble>
           );
         })}
-        {!isUser && uiPayloads.length > 0 ? <UiRenderer payloads={uiPayloads} /> : null}
+        {!isUser && uiPayloads.length > 0 ? <UiRenderer facilityId={facilityId} payloads={uiPayloads} /> : null}
       </MessageContent>
     </Message>
   );
@@ -370,6 +373,7 @@ export function ChatAssistant({
   hideHeader?: boolean;
 }) {
   const [input, setInput] = useState("");
+  const [isClearing, setIsClearing] = useState(false);
   const { messages, sendMessage, isLoading, error, stop, clear } = useFacilityChat(facilityId);
   const groupedMessages = useMemo(() => mergeAssistantMessages(messages), [messages]);
 
@@ -386,23 +390,22 @@ export function ChatAssistant({
       className={cn("@container/chat flex min-h-0 flex-1 flex-col overflow-hidden bg-background", className)}
     >
       {!hideHeader ? (
-        <header className="flex h-12 shrink-0 items-center gap-3 border-b border-border px-4">
+        <header className="flex h-12 shrink-0 items-center gap-1 border-b border-border pr-2 pl-4">
           <div className="min-w-0 flex-1">
-            <h2 className="truncate text-sm font-medium">Facility assistant</h2>
-            <p className="truncate text-[11px] text-muted-foreground">Powered by Qwen</p>
+            <h2 className="truncate text-sm font-medium">Assistant</h2>
           </div>
           {groupedMessages.length > 0 ? (
-            <Button aria-label="Clear chat" onClick={clear} size="icon-sm" variant="ghost">
-              <TrashIcon />
+            <Button aria-label="Clear Chat" onClick={() => setIsClearing(true)} size="icon" variant="ghost">
+              <Trash2Icon />
             </Button>
           ) : null}
           {onExpand ? (
-            <Button aria-label="Expand chat" onClick={onExpand} size="icon-sm" variant="ghost">
+            <Button aria-label="Expand Chat" onClick={onExpand} size="icon" variant="ghost">
               <ExpandIcon />
             </Button>
           ) : null}
           {onClose ? (
-            <Button aria-label="Close chat" onClick={onClose} size="icon-sm" variant="ghost">
+            <Button aria-label="Close Chat" onClick={onClose} size="icon" variant="ghost">
               <XIcon />
             </Button>
           ) : null}
@@ -415,17 +418,17 @@ export function ChatAssistant({
             <EmptyHeader>
               <EmptyTitle className="text-xl">What would you like to know?</EmptyTitle>
               <EmptyDescription>
-                Ask about this facility's devices, events, sensors, recordings, or visual evidence.
+                Ask about this facility's devices, events, readings, or recordings. Answers can be wrong, so check what
+                matters.
               </EmptyDescription>
             </EmptyHeader>
             <EmptyContent className="max-w-xl">
               <div className="flex flex-wrap justify-center gap-2">
                 {SUGGESTED_QUESTIONS.map((question) => (
                   <Button
-                    className="h-auto px-3 py-2 text-left whitespace-normal"
+                    className="h-auto min-h-9 px-3 py-2 text-left whitespace-normal"
                     key={question}
-                    onClick={() => submit(question)}
-                    size="sm"
+                    onClick={() => void submit(question)}
                     variant="outline"
                   >
                     {question}
@@ -442,6 +445,7 @@ export function ChatAssistant({
                   {groupedMessages.map((message, index) => (
                     <MessageScrollerItem key={message.id} messageId={message.id} scrollAnchor={message.role === "user"}>
                       <ChatMessage
+                        facilityId={facilityId}
                         isLatest={index === groupedMessages.length - 1}
                         isLoading={isLoading}
                         message={message}
@@ -454,7 +458,7 @@ export function ChatAssistant({
                         <MessageContent>
                           <Marker>
                             <MarkerIcon>
-                              <LoaderCircleIcon className="animate-spin" />
+                              <LoaderCircleIcon className="animate-spin motion-reduce:animate-none" />
                             </MarkerIcon>
                             <MarkerContent>
                               <span className="shimmer">Thinking</span>
@@ -482,38 +486,42 @@ export function ChatAssistant({
         <div className="mx-auto max-w-3xl">
           <FieldGroup className="gap-1.5">
             <Field>
-              <InputGroup className="rounded-2xl">
+              <InputGroup>
                 <InputGroupTextarea
                   aria-label="Ask about this facility"
                   autoComplete="off"
                   className="max-h-32 min-h-12 px-3 pt-3"
-                  disabled={isLoading}
                   onChange={(event) => setInput(event.target.value)}
                   onKeyDown={(event) => {
-                    if (event.key === "Enter" && !event.shiftKey) {
+                    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                       event.preventDefault();
                       event.currentTarget.form?.requestSubmit();
                     }
                   }}
-                  placeholder="Ask anything about this facility"
+                  placeholder="Ask about this facility"
                   rows={1}
                   value={input}
                 />
                 <InputGroupAddon align="block-end">
-                  <span className="text-[10px] font-normal">Powered by Qwen</span>
+                  <span className="text-[11px] font-normal">Powered by Qwen</span>
                   <div className="ml-auto flex items-center gap-1">
                     {hideHeader && groupedMessages.length > 0 ? (
-                      <InputGroupButton aria-label="Clear chat" onClick={clear} size="icon-xs" variant="ghost">
-                        <TrashIcon />
+                      <InputGroupButton
+                        aria-label="Clear Chat"
+                        onClick={() => setIsClearing(true)}
+                        size="icon-sm"
+                        variant="ghost"
+                      >
+                        <Trash2Icon />
                       </InputGroupButton>
                     ) : null}
                     {isLoading ? (
-                      <InputGroupButton aria-label="Stop response" onClick={stop} size="icon-sm" variant="outline">
+                      <InputGroupButton aria-label="Stop Answer" onClick={stop} size="icon-sm" variant="outline">
                         <SquareIcon />
                       </InputGroupButton>
                     ) : (
                       <InputGroupButton
-                        aria-label="Send message"
+                        aria-label="Send"
                         disabled={!input.trim()}
                         size="icon-sm"
                         type="submit"
@@ -526,10 +534,20 @@ export function ChatAssistant({
                 </InputGroupAddon>
               </InputGroup>
             </Field>
-            <FieldError>{error?.message}</FieldError>
+            <FieldError>{error ? chatErrorMessage(error) : null}</FieldError>
           </FieldGroup>
         </div>
       </form>
+
+      <ConfirmDialog
+        confirmLabel="Clear Chat"
+        description="This deletes the conversation from this browser."
+        onConfirm={async () => clear()}
+        onOpenChange={setIsClearing}
+        open={isClearing}
+        pendingLabel="Clearing…"
+        title="Clear Chat?"
+      />
     </section>
   );
 }

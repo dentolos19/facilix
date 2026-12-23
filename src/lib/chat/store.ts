@@ -2,6 +2,7 @@ import { ChatClient, type ConnectionStatus, type UIMessage } from "@tanstack/ai-
 import { fetchServerSentEvents } from "@tanstack/ai-react";
 import { createStore } from "@tanstack/react-store";
 
+import { ChatRefusedError, resolveChatError } from "#/lib/chat/errors";
 import { localChatPersistence } from "#/lib/chat/persistence";
 
 export interface FacilityChatState {
@@ -32,14 +33,23 @@ function createInitialState(): FacilityChatState {
 }
 
 /** Shows the server's own message for a refused request, such as a rate limit, instead of its status code. */
-async function fetchChat(input: RequestInfo | URL, init?: RequestInit) {
-  const response = await fetch(input, init);
-  if (response.ok) return response;
-  const isText = response.headers.get("content-type")?.startsWith("text/plain");
-  throw new Error((isText && (await response.text())) || "The assistant is unavailable. Please try again.");
+function makeFetchChat(onRefusal: (message: string | undefined) => void) {
+  return async (input: RequestInfo | URL, init?: RequestInit) => {
+    onRefusal(undefined);
+    const response = await fetch(input, init);
+    if (response.ok) return response;
+    const isText = response.headers.get("content-type")?.startsWith("text/plain");
+    const message = (isText && (await response.text()).trim()) || "The assistant is unavailable. Please try again.";
+    onRefusal(message);
+    throw new ChatRefusedError(message);
+  };
 }
 
 function makeClient(facilityId: string): ChatClient {
+  let refusedMessage: string | undefined;
+  const fetchChat = makeFetchChat((message) => {
+    refusedMessage = message;
+  });
   return new ChatClient({
     threadId: `facility-chat-${facilityId}`,
     connection: fetchServerSentEvents("/api/chat", { fetchClient: fetchChat as typeof fetch }),
@@ -47,7 +57,10 @@ function makeClient(facilityId: string): ChatClient {
     persistence: localChatPersistence,
     onMessagesChange: (messages) => updateEntry(facilityId, { messages: [...messages] }),
     onLoadingChange: (isLoading) => updateEntry(facilityId, { isLoading }),
-    onErrorChange: (error) => updateEntry(facilityId, { error }),
+    onErrorChange: (error) => {
+      if (!error) refusedMessage = undefined;
+      updateEntry(facilityId, { error: resolveChatError(error, refusedMessage) });
+    },
     onStatusChange: (status) => updateEntry(facilityId, { status }),
     onSubscriptionChange: (isSubscribed) => updateEntry(facilityId, { isSubscribed }),
     onConnectionStatusChange: (connectionStatus) => updateEntry(facilityId, { connectionStatus }),
