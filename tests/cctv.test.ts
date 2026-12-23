@@ -9,7 +9,7 @@ import {
   sampleChunkKey,
   SEGMENT_SEC,
   segmentWindow,
-} from "../src/lib/simulation/cctv";
+} from "#/lib/simulation/cctv";
 
 describe("sample catalog", () => {
   test("every sample has a loop period that is a whole number of segments", () => {

@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
 
-import type { PluginWorkflowConfig } from "../src/lib/monitoring/plugins";
+import type { PluginWorkflowConfig } from "#/lib/monitoring/plugins";
 import {
   filterDetectionResult,
   type FrameSource,
@@ -8,8 +8,9 @@ import {
   jpegSize,
   parseFrameResponse,
   runFrameObjectDetection,
-} from "../src/lib/monitoring/roboflow";
-import { cachedSampleResult, createSampleFrameSource } from "../src/lib/simulation/frames";
+} from "#/lib/monitoring/roboflow";
+import { cachedSampleResult, createSampleFrameSource } from "#/lib/simulation/frames";
+
 import { createTestBucket } from "./helpers/d1";
 
 const WORKFLOW: PluginWorkflowConfig = {

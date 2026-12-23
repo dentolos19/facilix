@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { PRUNE_BATCH_SIZE, pruneExpired, RETENTION_DAYS, retentionCutoff } from "../src/lib/retention";
+import { PRUNE_BATCH_SIZE, pruneExpired, RETENTION_DAYS, retentionCutoff } from "#/lib/retention";
+
 import { createTestBucket, createTestD1 } from "./helpers/d1";
 
 const NOW = Date.UTC(2026, 11, 20, 3, 0, 0);

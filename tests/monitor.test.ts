@@ -16,8 +16,9 @@ import {
   segmentIds,
   sensorEvent,
   type SensorTarget,
-} from "../src/lib/monitoring/monitor";
-import { getSimulationStream, sampleChunkIndex, sampleChunkKey, segmentWindow } from "../src/lib/simulation/cctv";
+} from "#/lib/monitoring/monitor";
+import { getSimulationStream, sampleChunkIndex, sampleChunkKey, segmentWindow } from "#/lib/simulation/cctv";
+
 import { createTestBucket, createTestD1 } from "./helpers/d1";
 
 const NOW = Date.UTC(2026, 11, 20, 10, 0, 10);

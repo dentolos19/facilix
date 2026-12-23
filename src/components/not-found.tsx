@@ -5,18 +5,21 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "
 
 export default function NotFound() {
   return (
-    <div className={"flex size-full items-center justify-center"}>
+    <main className="flex h-dvh w-full items-center justify-center">
+      <meta content="noindex" name="robots" />
       <Empty>
         <EmptyHeader>
-          <EmptyTitle>Not Found</EmptyTitle>
-          <EmptyDescription>The resource you are looking for does not exist.</EmptyDescription>
+          <EmptyTitle>
+            <h1>Page Not Found</h1>
+          </EmptyTitle>
+          <EmptyDescription>The page that you are looking for does not exist.</EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
           <Button asChild>
-            <Link to={"/"}>Home</Link>
+            <Link to="/">Home</Link>
           </Button>
         </EmptyContent>
       </Empty>
-    </div>
+    </main>
   );
 }

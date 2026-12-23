@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { listSimulationSensors, readSimulationSensor, SENSOR_TICK_SEC } from "../src/lib/simulation/sensors";
+import { listSimulationSensors, readSimulationSensor, SENSOR_TICK_SEC } from "#/lib/simulation/sensors";
 
 const START = Date.UTC(2026, 11, 20);
 const HOUR_MS = 3_600_000;

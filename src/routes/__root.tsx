@@ -1,12 +1,9 @@
 import { createRootRoute, HeadContent, Scripts } from "@tanstack/react-router";
 
 import AppProvider from "#/components/app-provider";
-import ErrorOccurred from "#/components/error-occurred";
-import Loading from "#/components/loading";
-import NotFound from "#/components/not-found";
 import { ScrollArea } from "#/components/ui/scroll-area";
 
-import appCss from "../styles.css?url";
+import appCss from "#/styles.css?url";
 
 export const Route = createRootRoute({
   head: () => ({
@@ -20,6 +17,11 @@ export const Route = createRootRoute({
       },
       {
         title: "Facilix",
+      },
+      {
+        name: "description",
+        content:
+          "Map a facility, watch its cameras and sensors, and get alerts with evidence when something needs you.",
       },
     ],
     links: [
@@ -45,20 +47,5 @@ export const Route = createRootRoute({
         <Scripts />
       </body>
     </html>
-  ),
-  pendingComponent: () => (
-    <main className={"h-dvh"}>
-      <Loading />
-    </main>
-  ),
-  errorComponent: ({ error }) => (
-    <main className={"h-dvh"}>
-      <ErrorOccurred error={error} />
-    </main>
-  ),
-  notFoundComponent: () => (
-    <main className={"h-dvh"}>
-      <NotFound />
-    </main>
   ),
 });
