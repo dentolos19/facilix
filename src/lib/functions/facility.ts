@@ -6,7 +6,8 @@ import { createDatabase, idList, schema } from "#/lib/database";
 import { getAccessContext, requireAccessContext, requireFacilityAccess } from "#/lib/functions/access";
 import { handleErrors } from "#/lib/functions/middleware";
 import { HttpError } from "#/lib/http.server";
-import { parseImportedFacilityLayout } from "#/lib/layouts";
+import { MAX_FACILITY_NAME_LENGTH, parseImportedFacilityLayout } from "#/lib/layouts";
+import { type DeviceStatus, loadDeviceStatuses } from "#/lib/monitoring/device-status";
 import { isSampleAsset } from "#/lib/simulation/cctv";
 import {
   type CanvasLayoutData,
@@ -91,6 +92,8 @@ export interface FacilitySnapshot {
   canvasData: CanvasLayoutData;
   zones: ZoneRow[];
   devices: DeviceRow[];
+  /** What each device is doing now. Never saved with the layout. */
+  deviceStatuses: Record<string, DeviceStatus>;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -148,6 +151,9 @@ export const createFacility = createServerFn({ method: "POST" })
     if (typeof data.name !== "string" || !data.name.trim()) {
       throw new Error("Name is required");
     }
+    if (data.name.trim().length > MAX_FACILITY_NAME_LENGTH) {
+      throw new HttpError(400, `The name can have up to ${MAX_FACILITY_NAME_LENGTH} characters.`);
+    }
     if (data.initialItems !== undefined && !Array.isArray(data.initialItems)) {
       throw new Error("Initial layout items must be an array");
     }
@@ -164,6 +170,11 @@ export const createFacility = createServerFn({ method: "POST" })
       toDevicePayloads(id, initialItems),
     );
   });
+
+function copyName(name: string): string {
+  const suffix = " (Copy)";
+  return `${name.slice(0, MAX_FACILITY_NAME_LENGTH - suffix.length).trimEnd()}${suffix}`;
+}
 
 export const duplicateFacility = createServerFn({ method: "POST" })
   .middleware([handleErrors])
@@ -201,7 +212,7 @@ export const duplicateFacility = createServerFn({ method: "POST" })
     const id = crypto.randomUUID();
     return insertFacility(
       userId,
-      { id, name: `${source.name} (Copy)`, data: remappedData, settings: source.settings },
+      { id, name: copyName(source.name), data: remappedData, settings: source.settings },
       sourceZones.map((zone) => ({
         id: idMap.get(zone.id),
         facilityId: id,
@@ -263,11 +274,34 @@ export const loadFacility = createServerFn({ method: "GET" })
         data: d.data,
         notes: d.notes ?? "",
       })),
+      deviceStatuses: Object.fromEntries(await loadDeviceStatuses(db, data.id, devices)),
       createdAt: fac.createdAt,
       updatedAt: fac.updatedAt,
     };
 
     return snapshot;
+  });
+
+/** What each of a facility's devices is doing now, for a page that stays open. */
+export const getDeviceStatuses = createServerFn({ method: "GET" })
+  .middleware([handleErrors])
+  .validator((data: { facilityId: string }) => {
+    if (!data.facilityId) throw new Error("Facility ID is required");
+    return data;
+  })
+  .handler(async ({ data }): Promise<Record<string, DeviceStatus>> => {
+    await requireFacilityAccess(data.facilityId);
+    const db = createDatabase(env.DATABASE);
+    const devices = await db
+      .select({
+        id: schema.facilityDevice.id,
+        type: schema.facilityDevice.type,
+        status: schema.facilityDevice.status,
+        data: schema.facilityDevice.data,
+      })
+      .from(schema.facilityDevice)
+      .where(eq(schema.facilityDevice.facilityId, data.facilityId));
+    return Object.fromEntries(await loadDeviceStatuses(db, data.facilityId, devices));
   });
 
 /**
@@ -282,11 +316,12 @@ export const saveFacility = createServerFn({ method: "POST" })
   .middleware([handleErrors])
   .validator((data: SaveInput) => {
     if (!data.facilityId) throw new Error("Facility ID is required");
-    if (!data.name || typeof data.name !== "string") throw new Error("Name is required");
+    if (typeof data.name !== "string" || !data.name.trim()) throw new Error("Name is required");
     if (!data.canvasData) throw new Error("Canvas data is required");
     if (!Array.isArray(data.zones)) throw new Error("Zones array is required");
     if (!Array.isArray(data.devices)) throw new Error("Devices array is required");
-    return data;
+    // Cut instead of refused, because a facility named before the limit must still save its layout.
+    return { ...data, name: data.name.trim().slice(0, MAX_FACILITY_NAME_LENGTH) };
   })
   .handler(async ({ data }) => {
     const db = createDatabase(env.DATABASE);
@@ -423,9 +458,10 @@ export interface DeviceDetail {
   facilityId: string;
   facilityName: string;
   zoneId: string | null;
+  zoneName: string | null;
   name: string;
   type: PlacedItemType;
-  status: string;
+  status: DeviceStatus;
   data: JsonObject;
   notes: string;
 }
@@ -452,20 +488,29 @@ export const getDevice = createServerFn({ method: "GET" })
 
     await requireFacilityAccess(device.facilityId);
 
-    const [fac] = await db
-      .select({ name: schema.facility.name })
-      .from(schema.facility)
-      .where(eq(schema.facility.id, device.facilityId))
-      .limit(1);
+    const [[fac], [zone], statuses] = await Promise.all([
+      db
+        .select({ name: schema.facility.name })
+        .from(schema.facility)
+        .where(eq(schema.facility.id, device.facilityId))
+        .limit(1),
+      db
+        .select({ name: schema.facilityZone.name })
+        .from(schema.facilityZone)
+        .where(eq(schema.facilityZone.id, device.zoneId ?? ""))
+        .limit(1),
+      loadDeviceStatuses(db, device.facilityId, [device]),
+    ]);
 
     return {
       id: device.id,
       facilityId: device.facilityId,
       facilityName: fac?.name ?? "Unknown Facility",
       zoneId: device.zoneId,
+      zoneName: zone?.name ?? null,
       name: device.name,
       type: device.type as PlacedItemType,
-      status: device.status,
+      status: statuses.get(device.id) ?? "unknown",
       data: device.data,
       notes: device.notes ?? "",
     } satisfies DeviceDetail;

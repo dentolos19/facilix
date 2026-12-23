@@ -13,6 +13,7 @@
 import { eq } from "drizzle-orm";
 
 import { createDatabase, schema } from "#/lib/database";
+import { formatLabel, formatMeasurement } from "#/lib/format";
 import { readBody } from "#/lib/http.server";
 import { createLogger, describeError } from "#/lib/logs";
 import {
@@ -27,6 +28,7 @@ import {
 import { readSimulationSensor } from "#/lib/simulation/sensors";
 
 import type { Fetcher } from "./roboflow";
+import { isAboveThreshold } from "./thresholds";
 import { type EventSink, recordEvent, recordSensorReading } from "./utils";
 
 const log = createLogger("monitor");
@@ -240,7 +242,7 @@ export function sensorEvent(sensor: SensorTarget, read: SensorRead, now: number)
       deviceId: sensor.id,
       type: "sensor:error",
       severity: "error",
-      message: `Sensor '${sensor.name}' unreachable`,
+      message: `${sensor.name} is not answering`,
       data: { pullUrl: withoutQuery(sensor.pullUrl), status: read.status, source: sensor.dataSource },
     };
   }
@@ -255,14 +257,14 @@ export function sensorEvent(sensor: SensorTarget, read: SensorRead, now: number)
     timestamp: now,
     ...read.extra,
   };
-  const value = `${read.value.toFixed(1)}${sensor.unit}`;
+  const reading = `${formatLabel(sensor.sensorType)} is ${formatMeasurement(read.value, sensor.unit)}`;
 
-  if (sensor.threshold > 0 && read.value > sensor.threshold) {
+  if (isAboveThreshold(read.value, sensor.threshold)) {
     return {
       deviceId: sensor.id,
       type: "sensor:alert",
       severity: "warn",
-      message: `${sensor.sensorType} value ${value} exceeds threshold ${sensor.threshold}${sensor.unit}`,
+      message: `${reading}, above the limit of ${formatMeasurement(sensor.threshold, sensor.unit)}`,
       data,
     };
   }
@@ -271,7 +273,7 @@ export function sensorEvent(sensor: SensorTarget, read: SensorRead, now: number)
     deviceId: sensor.id,
     type: "sensor:reading",
     severity: "info",
-    message: `${sensor.sensorType} = ${value}`,
+    message: reading,
     data,
   };
 }
@@ -281,7 +283,7 @@ export function heartbeatEvent(state: MonitorState, now: number): MonitorEvent {
     deviceId: state.facilityId,
     type: "monitoring:heartbeat",
     severity: "info",
-    message: "Monitoring heartbeat",
+    message: "Monitoring is running",
     data: { uptimeSec: Math.floor((now - state.startedAt) / 1000) },
   };
 }
@@ -314,14 +316,14 @@ export async function announceStart(ctx: MonitorContext, state: MonitorState, co
             deviceId: camera.id,
             type: "cctv:monitoring:started",
             severity: "info",
-            message: `Started monitoring CCTV '${camera.name}'`,
+            message: `${camera.name} is being monitored`,
             data: { simulationStream: camera.stream.name, segmentDurationSec: SEGMENT_SEC },
           }
         : {
             deviceId: camera.id,
             type: "cctv:error",
             severity: "warn",
-            message: `CCTV '${camera.name}' has no simulation stream configured — skipping`,
+            message: `${camera.name} has no video feed and is not monitored`,
             data: {},
           },
     );
@@ -331,7 +333,7 @@ export async function announceStart(ctx: MonitorContext, state: MonitorState, co
       deviceId: sensor.id,
       type: "sensor:monitoring:started",
       severity: "info",
-      message: `Started monitoring sensor '${sensor.name}'`,
+      message: `${sensor.name} is being monitored`,
       data: {
         sensorType: sensor.sensorType,
         dataSource: sensor.dataSource,
@@ -344,7 +346,7 @@ export async function announceStart(ctx: MonitorContext, state: MonitorState, co
     deviceId: state.facilityId,
     type: "monitoring:ready",
     severity: "info",
-    message: `Monitoring is ready for facility ${state.facilityId}`,
+    message: "Monitoring is ready",
     data: { cctvCount: config.cctv.length, sensorCount: config.sensors.length },
   });
 }
@@ -379,8 +381,8 @@ export async function runMonitorTick(
         deviceId: sensor.id,
         type: "sensor:error",
         severity: "error",
-        message: `Sensor monitoring error: ${describeError(error)}`,
-        data: {},
+        message: `${sensor.name} could not be checked`,
+        data: { error: describeError(error) },
       });
     }
   };
@@ -410,7 +412,7 @@ export async function runMonitorTick(
           deviceId: camera.id,
           type: "cctv:segment:error",
           severity: "warn",
-          message: `Failed to capture segment from '${camera.name}'`,
+          message: `${camera.name} could not be recorded`,
           data: { error: describeError(error) },
         });
       }
@@ -486,7 +488,7 @@ export async function recordSampleSegment(
     deviceId: camera.id,
     type: "cctv:segment:stored",
     severity: "info",
-    message: `Video segment stored (${(head.size / (1024 * 1024)).toFixed(1)} MB)`,
+    message: `Recording saved (${(head.size / (1024 * 1024)).toFixed(1)} MB)`,
     data: {
       assetId,
       segmentId,

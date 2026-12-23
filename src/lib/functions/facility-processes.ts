@@ -5,6 +5,7 @@ import { and, desc, eq, inArray, lt } from "drizzle-orm";
 import { createDatabase, idList, schema } from "#/lib/database";
 import { requireAccessContext, requireFacilityAccess } from "#/lib/functions/access";
 import { handleErrors } from "#/lib/functions/middleware";
+import { cursorDate, rowLimit } from "#/lib/functions/query";
 import type { JsonObject } from "#/routes/(platform)/facility.$id/-helpers/types";
 
 export const PROCESS_STATUSES = [
@@ -100,7 +101,7 @@ async function queryProcesses(query: ProcessQuery, facilityIds?: string[]): Prom
 
   if (query.facilityId) conditions.push(eq(schema.facilityProcess.facilityId, query.facilityId));
   if (query.status) conditions.push(eq(schema.facilityProcess.status, query.status));
-  if (query.before) conditions.push(lt(schema.facilityProcess.createdAt, new Date(query.before)));
+  if (query.before) conditions.push(lt(schema.facilityProcess.createdAt, cursorDate(query.before)));
   if (facilityIds) conditions.push(inArray(schema.facilityProcess.facilityId, idList(facilityIds)));
 
   const rows = await db
@@ -128,7 +129,7 @@ async function queryProcesses(query: ProcessQuery, facilityIds?: string[]): Prom
     .innerJoin(schema.facilityDevice, eq(schema.facilityProcess.deviceId, schema.facilityDevice.id))
     .where(conditions.length > 0 ? and(...conditions) : undefined)
     .orderBy(desc(schema.facilityProcess.createdAt))
-    .limit(Math.min(Math.max(1, query.limit ?? 100), 200));
+    .limit(rowLimit(query.limit, 100, 200));
 
   return reconcileProcessStatuses(
     rows.map((row) => ({

@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
-import { and, eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 
 import { createDatabase, schema } from "#/lib/database";
 import { requireFacilityAccess } from "#/lib/functions/access";
@@ -77,6 +77,14 @@ export const removeFacilityMember = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const db = createDatabase(env.DATABASE);
     await requireFacilityAccess(data.facilityId);
+
+    const others = await db.$count(
+      schema.facilityMember,
+      and(eq(schema.facilityMember.facilityId, data.facilityId), ne(schema.facilityMember.userId, data.userId)),
+    );
+    if (others === 0) {
+      throw new HttpError(409, "A facility needs at least one member. Add someone else first, or delete the facility.");
+    }
 
     await db
       .delete(schema.facilityMember)

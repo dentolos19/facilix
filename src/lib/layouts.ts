@@ -12,6 +12,7 @@ import {
 
 export const FACILITY_LAYOUT_FORMAT = "facilix-facility-layout";
 export const FACILITY_LAYOUT_VERSION = 1;
+export const MAX_FACILITY_NAME_LENGTH = 100;
 
 export interface FacilityLayoutDocument {
   format: typeof FACILITY_LAYOUT_FORMAT;

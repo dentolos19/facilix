@@ -3,12 +3,14 @@
  *
  * The platform records every observation as a *log*. Most logs are transient
  * and live only in the Observer DO for container diagnostics. A subset of
- * logs are important enough to become *events*: persisted to D1, shown in the
- * Global Events panel, and eligible for user notifications.
+ * logs are important enough to become *events*: persisted to D1 and shown in
+ * the facility's Events panel.
  *
  * Users can opt extra (non-important) log types into events per facility via
- * Facility Settings > Global Events.
+ * Facility Settings > Events.
  */
+
+import { formatLabel } from "#/lib/format";
 
 export type LogSeverity = "info" | "warn" | "error";
 
@@ -26,100 +28,121 @@ export interface LogTypeDescriptor {
 export const LOG_TYPES: LogTypeDescriptor[] = [
   {
     type: "monitoring:started",
-    label: "Container started",
+    label: "Monitoring Started",
     category: "monitoring",
-    description: "Cloudflare started the monitoring container process.",
+    description: "Monitoring was turned on.",
     important: true,
     highVolume: false,
   },
   {
     type: "monitoring:ready",
-    label: "Monitoring ready",
+    label: "Monitoring Ready",
     category: "monitoring",
-    description: "The container loaded its configuration and started all monitoring tasks.",
+    description: "Every camera and sensor is being watched.",
     important: true,
     highVolume: false,
   },
   {
     type: "monitoring:heartbeat",
-    label: "Monitoring heartbeat",
+    label: "Monitoring Check-In",
     category: "monitoring",
-    description: "Periodic keep-alive from the monitoring container.",
+    description: "Monitoring reports that it is still running.",
     important: false,
     highVolume: true,
   },
   {
     type: "monitoring:stopping",
-    label: "Monitoring stopping",
+    label: "Monitoring Stopping",
     category: "monitoring",
-    description: "The monitoring service started a graceful shutdown.",
+    description: "Monitoring is finishing its work before it stops.",
     important: true,
     highVolume: false,
   },
   {
     type: "monitoring:stopped",
-    label: "Container stopped",
+    label: "Monitoring Stopped",
     category: "monitoring",
-    description: "Cloudflare confirmed that the monitoring container process stopped.",
+    description: "Monitoring was turned off.",
     important: true,
     highVolume: false,
   },
   {
     type: "cctv:anomaly",
-    label: "Anomaly detected",
+    label: "Anomaly Detected",
     category: "cctv",
-    description: "CCTV detected an object class flagged as anomalous.",
+    description: "A camera saw something it should not see.",
     important: true,
     highVolume: false,
   },
   {
     type: "cctv:segment:stored",
-    label: "Recording stored",
+    label: "Recording Saved",
     category: "cctv",
-    description: "A CCTV segment was uploaded and stored.",
+    description: "A camera recording was saved.",
     important: false,
     highVolume: true,
   },
   {
     type: "cctv:segment:analyzed",
-    label: "Recording analyzed",
+    label: "Recording Analyzed",
     category: "cctv",
-    description: "A stored CCTV segment was summarized and analyzed.",
+    description: "A camera recording was checked by its plugins.",
     important: false,
     highVolume: true,
   },
   {
     type: "cctv:detection:alert",
-    label: "Detection alert",
+    label: "Detection Alert",
     category: "cctv",
-    description: "A detection plugin threshold was exceeded.",
+    description: "A plugin found something that breaks one of its rules.",
     important: true,
     highVolume: false,
   },
   {
     type: "sensor:reading",
-    label: "Sensor reading",
+    label: "Sensor Reading",
     category: "sensor",
-    description: "Periodic sensor measurement.",
+    description: "A sensor reported a measurement.",
     important: false,
     highVolume: true,
   },
   {
     type: "sensor:alert",
-    label: "Sensor alert",
+    label: "Sensor Alert",
     category: "sensor",
-    description: "Sensor reading crossed a configured threshold.",
+    description: "A sensor passed its threshold.",
     important: true,
     highVolume: false,
   },
 ];
+
+/** Also written by the monitor, but never offered in the settings. */
+const OTHER_LABELS: Record<string, string> = {
+  "cctv:error": "Camera Failed",
+  "cctv:monitoring:started": "Camera Connected",
+  "cctv:segment:error": "Recording Failed",
+  "monitoring:error": "Monitoring Failed",
+  "sensor:error": "Sensor Failed",
+  "sensor:monitoring:started": "Sensor Connected",
+};
+
+/** The name of a log type as people read it. */
+export function logTypeLabel(type: string): string {
+  return LOG_TYPES.find((logType) => logType.type === type)?.label ?? OTHER_LABELS[type] ?? formatLabel(type);
+}
+
+export const LOG_CATEGORY_LABELS: Record<LogTypeDescriptor["category"], string> = {
+  cctv: "Cameras",
+  monitoring: "Monitoring",
+  sensor: "Sensors",
+};
 
 const IMPORTANT_LOG_TYPES = new Set(LOG_TYPES.filter((lt) => lt.important).map((lt) => lt.type));
 
 /** Per-facility settings for which non-important logs become events. */
 export interface FacilitySettings {
   globalEvents: {
-    /** Log types the user explicitly wants in Global Events. */
+    /** Log types the user explicitly wants as events. */
     enabledLogTypes: string[];
   };
 }
@@ -140,7 +163,7 @@ function isImportantLog(type: string, severity: LogSeverity): boolean {
 }
 
 /**
- * Returns true if a log should be persisted to D1 / shown in Global Events.
+ * Returns true if a log should be persisted to D1 and shown as an event.
  * Important logs are always included. Non-important logs are included only
  * when the facility settings opt the specific log type in.
  */

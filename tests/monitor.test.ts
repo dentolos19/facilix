@@ -98,9 +98,13 @@ describe("HTTP pull", () => {
 describe("sensor events", () => {
   test("alerts only above a positive threshold", () => {
     const read = { value: 9, status: "ok", extra: {} };
-    expect(sensorEvent(sensor({ threshold: 8 }), read, NOW)).toMatchObject({ type: "sensor:alert", severity: "warn" });
+    expect(sensorEvent(sensor({ threshold: 8 }), read, NOW)).toMatchObject({
+      type: "sensor:alert",
+      severity: "warn",
+      message: "Temperature is 9°C, above the limit of 8°C",
+    });
     expect(sensorEvent(sensor({ threshold: 9 }), read, NOW).type).toBe("sensor:reading");
-    expect(sensorEvent(sensor({ threshold: 0 }), read, NOW).message).toBe("temperature = 9.0°C");
+    expect(sensorEvent(sensor({ threshold: 0 }), read, NOW).message).toBe("Temperature is 9°C");
   });
 
   test("an unreadable sensor is an error event", () => {

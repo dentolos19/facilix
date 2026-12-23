@@ -5,6 +5,7 @@ import { and, asc, desc, eq, inArray, lt } from "drizzle-orm";
 import { createDatabase, idList, schema } from "#/lib/database";
 import { requireFacilityAccess } from "#/lib/functions/access";
 import { handleErrors } from "#/lib/functions/middleware";
+import { cursorDate, rowLimit } from "#/lib/functions/query";
 import { normalizeFacilitySettings, shouldShowInGlobalEvents } from "#/lib/monitoring/logs";
 import type { EventAttachmentKind, EventAttachmentRole, EventAttachmentVariant } from "#/lib/monitoring/utils";
 import type { JsonObject, JsonValue } from "#/routes/(platform)/facility.$id/-helpers/types";
@@ -184,7 +185,11 @@ function extractEventFindings(event: FacilityEventRow): JsonValue[] {
   ];
 }
 
+/** Repeated by the monitor on every check while the cause lasts. */
+const REPEATED_TYPES = new Set(["cctv:segment:error", "sensor:alert", "sensor:error"]);
+
 function getIncidentKey(event: FacilityEventView): string | null {
+  if (REPEATED_TYPES.has(event.type)) return event.type;
   if (event.type !== "cctv:detection:alert") return null;
   if (typeof event.data.incidentKey === "string" && event.data.incidentKey.length > 0) {
     return event.data.incidentKey;
@@ -280,7 +285,7 @@ export const getFacilityEvents = createServerFn({ method: "GET" })
   .handler(async ({ data }) => {
     const db = createDatabase(env.DATABASE);
     await requireFacilityAccess(data.facilityId);
-    const limit = Math.min(Math.max(1, data.limit ?? 200), 500);
+    const limit = rowLimit(data.limit, 200, 500);
 
     const [facRow, devices] = await Promise.all([
       db
@@ -300,7 +305,7 @@ export const getFacilityEvents = createServerFn({ method: "GET" })
     const conditions = [eq(schema.facilityEvent.facilityId, data.facilityId)];
 
     if (data.before) {
-      conditions.push(lt(schema.facilityEvent.createdAt, new Date(data.before)));
+      conditions.push(lt(schema.facilityEvent.createdAt, cursorDate(data.before)));
     }
 
     const rows = await db
@@ -341,7 +346,7 @@ export const getDeviceEvents = createServerFn({ method: "GET" })
   .handler(async ({ data }) => {
     const db = createDatabase(env.DATABASE);
     await requireFacilityAccess(data.facilityId);
-    const limit = Math.min(Math.max(1, data.limit ?? 200), 500);
+    const limit = rowLimit(data.limit, 200, 500);
 
     // Load facility settings for filtering
     const [facRow] = await db
@@ -357,7 +362,7 @@ export const getDeviceEvents = createServerFn({ method: "GET" })
     ];
 
     if (data.before) {
-      conditions.push(lt(schema.facilityEvent.createdAt, new Date(data.before)));
+      conditions.push(lt(schema.facilityEvent.createdAt, cursorDate(data.before)));
     }
 
     const rows = await db
@@ -390,12 +395,12 @@ export const getAllFacilityEvents = createServerFn({ method: "GET" })
   .handler(async ({ data }) => {
     const db = createDatabase(env.DATABASE);
     await requireFacilityAccess(data.facilityId);
-    const limit = Math.min(Math.max(1, data.limit ?? 500), 1000);
+    const limit = rowLimit(data.limit, 500, 1000);
 
     const conditions = [eq(schema.facilityEvent.facilityId, data.facilityId)];
 
     if (data.before) {
-      conditions.push(lt(schema.facilityEvent.createdAt, new Date(data.before)));
+      conditions.push(lt(schema.facilityEvent.createdAt, cursorDate(data.before)));
     }
 
     const rows = await db

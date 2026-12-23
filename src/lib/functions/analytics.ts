@@ -1,17 +1,20 @@
 import { createServerFn } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
-import { and, count, desc, eq, gte, sql } from "drizzle-orm";
+import { and, count, desc, eq, getTableColumns, gte, inArray, max, sql } from "drizzle-orm";
 
 import { createDatabase, schema } from "#/lib/database";
+import { formatCount, formatMeasurement } from "#/lib/format";
 import { requireFacilityAccess } from "#/lib/functions/access";
 import { handleErrors } from "#/lib/functions/middleware";
 import { HttpError } from "#/lib/http.server";
+import { type DeviceStatus, isReporting, loadDeviceStatuses } from "#/lib/monitoring/device-status";
+import { type EventBucket, HOUR_MS } from "#/lib/monitoring/event-buckets";
+import { assessHealth, type FacilityHealth, isMonitored } from "#/lib/monitoring/health";
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
 export type AnalyticsTimeRange = "24h" | "7d" | "30d";
 export type InsightSeverity = "positive" | "info" | "warn" | "critical";
-export type OverallStatus = "normal" | "attention" | "critical";
 
 export interface Insight {
   id: string;
@@ -30,13 +33,6 @@ export interface DeviceTypeCount {
 export interface DeviceStatusCount {
   status: string;
   count: number;
-}
-
-export interface EventBucket {
-  time: string;
-  info: number;
-  warn: number;
-  error: number;
 }
 
 export interface RecordingByDevice {
@@ -62,7 +58,7 @@ export interface SensorMetric {
   sensorType: string;
   value: number;
   unit: string;
-  status: string;
+  status: DeviceStatus;
   batteryPct: number | null;
   signalRssiDbm: number | null;
   timestamp: string;
@@ -72,20 +68,20 @@ export interface DeviceInfo {
   id: string;
   name: string;
   type: string;
-  status: string;
+  status: DeviceStatus;
   zoneName: string | null;
 }
 
-export interface FacilityAnalytics {
+export interface FacilityAnalytics extends FacilityHealth {
   facilityId: string;
   facilityName: string;
   generatedAt: string;
   range: AnalyticsTimeRange;
-  overallStatus: OverallStatus;
-  healthScore: number;
 
   zoneCount: number;
   totalDevices: number;
+  /** Cameras and sensors, which are the devices that can report. */
+  monitoredDevices: number;
   onlineDevices: number;
   devicesByType: DeviceTypeCount[];
   devicesByStatus: DeviceStatusCount[];
@@ -97,14 +93,16 @@ export interface FacilityAnalytics {
   anomalyCount: number;
 
   sensorMetrics: SensorMetric[];
-  sensorStatusCounts: { status: string; count: number }[];
   totalSensorReadings: number;
 
   recordingCount: number;
   totalRecordingDurationSec: number;
   recordingsByDevice: RecordingByDevice[];
 
+  /** The newest events of any severity. */
   recentAlerts: RecentAlert[];
+  /** The newest warnings and critical events in the range. */
+  priorityAlerts: RecentAlert[];
   devices: DeviceInfo[];
 
   insights: Insight[];
@@ -112,34 +110,12 @@ export interface FacilityAnalytics {
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
+const ALERT_LIMIT = 20;
+
 function getSinceDate(range: AnalyticsTimeRange): Date {
   const now = new Date();
   const ms = range === "24h" ? 86_400_000 : range === "7d" ? 604_800_000 : 2_592_000_000;
   return new Date(now.getTime() - ms);
-}
-
-function bucketEvents(events: Array<{ severity: string; createdAt: Date }>, range: AnalyticsTimeRange): EventBucket[] {
-  const map = new Map<string, { info: number; warn: number; error: number }>();
-
-  for (const event of events) {
-    const date = event.createdAt instanceof Date ? event.createdAt : new Date(event.createdAt);
-    const key =
-      range === "24h"
-        ? `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}-${String(date.getUTCDate()).padStart(2, "0")}T${String(date.getUTCHours()).padStart(2, "0")}:00`
-        : `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}-${String(date.getUTCDate()).padStart(2, "0")}`;
-
-    if (!map.has(key)) {
-      map.set(key, { info: 0, warn: 0, error: 0 });
-    }
-    const b = map.get(key)!;
-    if (event.severity === "error") b.error++;
-    else if (event.severity === "warn") b.warn++;
-    else b.info++;
-  }
-
-  return Array.from(map.entries())
-    .map(([time, counts]) => ({ time, ...counts }))
-    .sort((a, b) => a.time.localeCompare(b.time));
 }
 
 function countBy(items: string[]): Record<string, number> {
@@ -152,145 +128,122 @@ function countBy(items: string[]): Record<string, number> {
 
 function generateInsights(
   devices: DeviceInfo[],
-  events: Array<{ severity: string; type: string; message: string; deviceId: string | null }>,
+  criticalMessages: string[],
+  criticalCount: number,
   sensorMetrics: SensorMetric[],
   anomalyCount: number,
   range: AnalyticsTimeRange,
 ): Insight[] {
   const insights: Insight[] = [];
   const rangeLabel = range === "24h" ? "last 24 hours" : range === "7d" ? "last 7 days" : "last 30 days";
+  const namesOf = (status: DeviceStatus) => devices.filter((d) => d.status === status).map((d) => d.name);
+  const measured = (metric: SensorMetric) => `${metric.deviceName}: ${formatMeasurement(metric.value, metric.unit)}`;
 
-  // Devices in error state
-  const errorDevices = devices.filter((d) => d.status === "error");
-  if (errorDevices.length > 0) {
+  const failing = namesOf("error");
+  if (failing.length > 0) {
     insights.push({
       id: "error-devices",
       severity: "critical",
-      title: "Devices in Error State",
-      description: `${errorDevices.length} device(s) are in error state and require immediate attention.`,
-      evidence: errorDevices.map((d) => d.name),
-      recommendedAction: "Check device connectivity and configuration. Restart the device or monitoring container.",
+      title: "Devices Not Working",
+      description: `${formatCount(failing.length, "device")} reported a fault.`,
+      evidence: failing,
+      recommendedAction: "Check the power, the connection, and the data source.",
     });
   }
 
-  // Devices offline or stopped
-  const offlineDevices = devices.filter((d) => d.status === "offline" || d.status === "stopped");
-  if (offlineDevices.length > 0 && errorDevices.length === 0) {
+  if (criticalCount > 0) {
+    insights.push({
+      id: "critical-events",
+      severity: "critical",
+      title: "Critical Events",
+      description: `${formatCount(criticalCount, "critical event")} in the ${rangeLabel}.`,
+      evidence: criticalMessages.slice(0, 5),
+      recommendedAction: "Review the evidence on the facility map.",
+    });
+  }
+
+  const offline = namesOf("offline");
+  if (offline.length > 0) {
     insights.push({
       id: "offline-devices",
       severity: "warn",
-      title: "Offline Devices Detected",
-      description: `${offlineDevices.length} device(s) are currently offline.`,
-      evidence: offlineDevices.map((d) => d.name),
-      recommendedAction: "Verify network connectivity and power status for these devices.",
+      title: "Offline Devices",
+      description: `No video or data from ${formatCount(offline.length, "device")}.`,
+      evidence: offline,
+      recommendedAction: "Check the power, the connection, and the video or data source.",
     });
   }
 
-  // Critical sensor readings
-  const errorSensors = sensorMetrics.filter((s) => s.status === "error");
-  if (errorSensors.length > 0) {
+  const above = sensorMetrics.filter((metric) => metric.status === "alert");
+  if (above.length > 0) {
     insights.push({
       id: "sensor-alerts",
-      severity: "critical",
-      title: "Critical Sensor Readings",
-      description: `${errorSensors.length} sensor(s) are reporting critical values in the ${rangeLabel}.`,
-      evidence: errorSensors.map((s) => `${s.deviceName}: ${s.value} ${s.unit}`),
-      recommendedAction: "Inspect sensor devices and environmental conditions in affected zones immediately.",
-    });
-  }
-
-  // Sensor warnings
-  const warnSensors = sensorMetrics.filter((s) => s.status === "warn");
-  if (warnSensors.length > 0) {
-    insights.push({
-      id: "sensor-warnings",
       severity: "warn",
-      title: "Sensor Readings Above Threshold",
-      description: `${warnSensors.length} sensor(s) are reporting values above warning thresholds.`,
-      evidence: warnSensors.map((s) => `${s.deviceName}: ${s.value} ${s.unit}`),
-      recommendedAction:
-        "Monitor these sensors closely. Consider adjusting thresholds or investigating environmental factors.",
+      title: "Readings Above Threshold",
+      description: `${formatCount(above.length, "sensor")} above the set threshold.`,
+      evidence: above.map(measured),
+      recommendedAction: "Inspect the area, or adjust the threshold if the reading is expected.",
     });
   }
 
-  // Low battery
-  const lowBattery = sensorMetrics.filter((s) => s.batteryPct !== null && s.batteryPct < 20);
+  const degraded = namesOf("degraded");
+  if (degraded.length > 0) {
+    insights.push({
+      id: "degraded-devices",
+      severity: "warn",
+      title: "Degraded Devices",
+      description: `${formatCount(degraded.length, "device")} reporting with problems.`,
+      evidence: degraded,
+      recommendedAction: "Check the battery and the signal.",
+    });
+  }
+
+  const lowBattery = sensorMetrics.filter((metric) => metric.batteryPct !== null && metric.batteryPct < 20);
   if (lowBattery.length > 0) {
     insights.push({
       id: "low-battery",
       severity: "warn",
-      title: "Low Battery on Sensors",
-      description: `${lowBattery.length} sensor(s) have battery levels below 20%.`,
-      evidence: lowBattery.map((s) => `${s.deviceName}: ${s.batteryPct}%`),
-      recommendedAction: "Schedule battery replacement to prevent data gaps.",
+      title: "Low Battery",
+      description: `${formatCount(lowBattery.length, "sensor")} below 20% battery.`,
+      evidence: lowBattery.map((metric) => `${metric.deviceName}: ${metric.batteryPct}%`),
+      recommendedAction: "Replace the battery before readings stop.",
     });
   }
 
-  // CCTV anomalies
   if (anomalyCount > 0) {
     insights.push({
       id: "cctv-anomalies",
-      severity: anomalyCount > 10 ? "warn" : anomalyCount > 3 ? "info" : "positive",
+      severity: anomalyCount > 10 ? "warn" : "info",
       title: "CCTV Anomalies",
-      description: `${anomalyCount} CCTV anomaly event(s) detected in the ${rangeLabel}.`,
-      evidence: [`${anomalyCount} anomaly event(s)`],
-      recommendedAction:
-        anomalyCount > 10
-          ? "Review CCTV footage and anomaly details for patterns requiring attention."
-          : "No immediate action needed. Continue monitoring.",
+      description: `${formatCount(anomalyCount, "anomaly", "anomalies")} seen on camera in the ${rangeLabel}.`,
+      evidence: [],
+      recommendedAction: "Review the recordings of the affected cameras.",
     });
   }
 
-  // High error volume
-  const criticalEvents = events.filter((e) => e.severity === "error");
-  if (criticalEvents.length > 10) {
+  const silent = namesOf("unknown");
+  if (silent.length > 0) {
     insights.push({
-      id: "high-error-volume",
-      severity: "critical",
-      title: "High Volume of Error Events",
-      description: `${criticalEvents.length} error-level events recorded in the ${rangeLabel}, indicating potential systemic issues.`,
-      evidence: criticalEvents.slice(0, 5).map((e) => e.message),
-      recommendedAction: "Investigate the root cause of recurring errors. Check logs and device connectivity.",
+      id: "silent-devices",
+      severity: "info",
+      title: "No Recent Data",
+      description: `No recent report from ${formatCount(silent.length, "device")}, so the status is unknown.`,
+      evidence: silent,
+      recommendedAction: "Start monitoring to collect readings.",
     });
   }
 
-  // Positive / all-clear
-  if (insights.length === 0) {
-    const word = devices.length === 1 ? "device is" : "devices are";
+  if (insights.length === 0 && devices.length > 0) {
     insights.push({
       id: "all-good",
       severity: "positive",
-      title: "Facility Operations Normal",
-      description: `All ${devices.length} ${word} operating normally. No alerts or warnings in the ${rangeLabel}.`,
-      evidence: [`${devices.length} device(s) online`, `${anomalyCount} anomaly event(s)`],
+      title: "No Issues Found",
+      description: `Every device is reporting, with no critical events in the ${rangeLabel}.`,
+      evidence: [],
     });
   }
 
   return insights;
-}
-
-function calculateHealthScore(
-  devices: DeviceInfo[],
-  sensorMetrics: SensorMetric[],
-  events: Array<{ severity: string }>,
-): number {
-  if (devices.length === 0) return 100;
-
-  let score = 100;
-
-  const errorDeviceCount = devices.filter((d) => d.status === "error").length;
-  const offlineCount = devices.filter((d) => d.status === "offline" || d.status === "stopped").length;
-  const errorSensorCount = sensorMetrics.filter((s) => s.status === "error").length;
-  const warnSensorCount = sensorMetrics.filter((s) => s.status === "warn").length;
-  const errorEventCount = events.filter((e) => e.severity === "error").length;
-
-  score -= errorDeviceCount * 20;
-  score -= offlineCount * 10;
-  score -= errorSensorCount * 15;
-  score -= warnSensorCount * 5;
-  score -= Math.min(errorEventCount * 2, 20);
-
-  return Math.max(0, Math.min(100, score));
 }
 
 // ─── Server function ──────────────────────────────────────────────────────
@@ -328,74 +281,109 @@ export const getFacilityAnalytics = createServerFn({ method: "GET" })
       .from(schema.facilityDevice)
       .where(eq(schema.facilityDevice.facilityId, facilityId));
 
+    const statuses = await loadDeviceStatuses(db, facilityId, deviceRows);
     const devices: DeviceInfo[] = deviceRows.map((d) => ({
       id: d.id,
       name: d.name,
       type: d.type,
-      status: d.status,
+      status: statuses.get(d.id) ?? "unknown",
       zoneName: d.zoneId ? (zoneMap.get(d.zoneId) ?? null) : null,
     }));
 
     const deviceNameMap = new Map(deviceRows.map((d) => [d.id, d.name]));
 
-    const totalDevices = deviceRows.length;
-    const onlineDevices = deviceRows.filter((d) => d.status === "online" || d.status === "running").length;
+    const totalDevices = devices.length;
+    const monitored = devices.filter((d) => isMonitored(d.type));
+    const onlineDevices = devices.filter((d) => isReporting(d.status)).length;
 
-    const deviceTypeCounts = countBy(deviceRows.map((d) => d.type));
-    const deviceStatusCounts = countBy(deviceRows.map((d) => d.status));
+    const deviceTypeCounts = countBy(devices.map((d) => d.type));
+    const deviceStatusCounts = countBy(devices.map((d) => d.status));
 
-    // ── 4. Events in time range (limited for performance) ───────────────
-    const eventRows = await db
-      .select({
-        severity: schema.facilityEvent.severity,
-        type: schema.facilityEvent.type,
-        message: schema.facilityEvent.message,
-        deviceId: schema.facilityEvent.deviceId,
-        createdAt: schema.facilityEvent.createdAt,
-      })
-      .from(schema.facilityEvent)
-      .where(and(eq(schema.facilityEvent.facilityId, facilityId), gte(schema.facilityEvent.createdAt, since)))
-      .orderBy(desc(schema.facilityEvent.createdAt))
-      .limit(1000);
+    // ── 4. Events in time range ─────────────────────────────────────────
+    const event = schema.facilityEvent;
+    const eventsInRange = and(eq(event.facilityId, facilityId), gte(event.createdAt, since));
+    const alertColumns = {
+      id: event.id,
+      severity: event.severity,
+      type: event.type,
+      message: event.message,
+      deviceId: event.deviceId,
+      createdAt: event.createdAt,
+    };
+    const hour = sql<number>`cast(${event.createdAt} / ${sql.raw(String(HOUR_MS))} as integer)`;
+    const [eventGroups, recentEventRows, priorityEventRows, criticalEventRows] = await Promise.all([
+      db
+        .select({ hour, type: event.type, severity: event.severity, count: count() })
+        .from(event)
+        .where(eventsInRange)
+        .groupBy(hour, event.type, event.severity),
+      db
+        .select(alertColumns)
+        .from(event)
+        .where(eq(event.facilityId, facilityId))
+        .orderBy(desc(event.createdAt))
+        .limit(ALERT_LIMIT),
+      db
+        .select(alertColumns)
+        .from(event)
+        .where(and(eventsInRange, inArray(event.severity, ["error", "warn"])))
+        .orderBy(desc(event.createdAt))
+        .limit(ALERT_LIMIT),
+      db
+        .select({ message: event.message })
+        .from(event)
+        .where(and(eventsInRange, eq(event.severity, "error")))
+        .orderBy(desc(event.createdAt))
+        .limit(5),
+    ]);
 
-    const eventSeverityCounts = countBy(eventRows.map((e) => e.severity));
-    const eventTypeCountResults = countBy(eventRows.map((e) => e.type));
-    const eventBuckets = bucketEvents(eventRows, range);
-    const totalEventsInRange = eventRows.length;
-    const anomalyCount = eventTypeCountResults["cctv:anomaly"] ?? 0;
+    const eventSeverityCounts = new Map<string, number>();
+    const eventTypeCounts = new Map<string, number>();
+    const buckets = new Map<number, EventBucket>();
+    for (const group of eventGroups) {
+      eventSeverityCounts.set(group.severity, (eventSeverityCounts.get(group.severity) ?? 0) + group.count);
+      eventTypeCounts.set(group.type, (eventTypeCounts.get(group.type) ?? 0) + group.count);
+      const bucket = buckets.get(group.hour) ?? { time: group.hour * HOUR_MS, info: 0, warn: 0, error: 0 };
+      bucket[group.severity === "error" || group.severity === "warn" ? group.severity : "info"] += group.count;
+      buckets.set(group.hour, bucket);
+    }
+    const eventBuckets = [...buckets.values()].sort((a, b) => a.time - b.time);
+    const totalEventsInRange = eventGroups.reduce((total, group) => total + group.count, 0);
+    const anomalyCount = eventTypeCounts.get("cctv:anomaly") ?? 0;
+    const criticalCount = eventSeverityCounts.get("error") ?? 0;
+
+    const toAlert = (row: (typeof recentEventRows)[number]): RecentAlert => ({
+      ...row,
+      deviceName: row.deviceId ? (deviceNameMap.get(row.deviceId) ?? null) : null,
+      createdAt: row.createdAt.toISOString(),
+    });
 
     // ── 5. Sensor readings ──────────────────────────────────────────────
-    const sensorReadings = await db
-      .select()
-      .from(schema.sensorReading)
-      .where(eq(schema.sensorReading.facilityId, facilityId))
-      .orderBy(desc(schema.sensorReading.timestamp))
-      .limit(1000);
+    // SQLite takes the other columns of a `max()` query from the row that holds the maximum.
+    const reading = schema.sensorReading;
+    const [latestReadings, [readingsInRange]] = await Promise.all([
+      db
+        .select({ ...getTableColumns(reading), latest: max(reading.timestamp) })
+        .from(reading)
+        .where(eq(reading.facilityId, facilityId))
+        .groupBy(reading.deviceId),
+      db
+        .select({ count: count() })
+        .from(reading)
+        .where(and(eq(reading.facilityId, facilityId), gte(reading.timestamp, since))),
+    ]);
 
-    // Latest per device
-    const latestSensorMap = new Map<string, (typeof sensorReadings)[0]>();
-    for (const reading of sensorReadings) {
-      if (!latestSensorMap.has(reading.deviceId)) {
-        latestSensorMap.set(reading.deviceId, reading);
-      }
-    }
-
-    const sensorMetrics: SensorMetric[] = Array.from(latestSensorMap.values()).map((r) => ({
+    const sensorMetrics: SensorMetric[] = latestReadings.map((r) => ({
       deviceId: r.deviceId,
       deviceName: deviceNameMap.get(r.deviceId) ?? "Unknown",
       sensorType: r.sensorType,
       value: r.value,
       unit: r.unit,
-      status: r.status,
+      status: statuses.get(r.deviceId) ?? "unknown",
       batteryPct: r.batteryPct,
       signalRssiDbm: r.signalRssiDbm,
-      timestamp: r.timestamp instanceof Date ? r.timestamp.toISOString() : new Date(r.timestamp).toISOString(),
+      timestamp: r.timestamp.toISOString(),
     }));
-
-    // Sensor readings in range (approximate from limited fetch)
-    const readingsInRange = sensorReadings.filter((r) => r.timestamp >= since);
-    const totalSensorReadings = readingsInRange.length;
-    const sensorStatusCountsData = countBy(readingsInRange.map((r) => r.status));
 
     // ── 6. Video segments in range ────────────────────────────────────
     const recordingRows = await db
@@ -416,38 +404,21 @@ export const getFacilityAnalytics = createServerFn({ method: "GET" })
       deviceName: deviceNameMap.get(row.deviceId) ?? "Unknown",
     }));
 
-    // ── 7. Recent alerts (last 20, regardless of range) ─────────────────
-    const recentEventRows = await db
-      .select({
-        id: schema.facilityEvent.id,
-        severity: schema.facilityEvent.severity,
-        type: schema.facilityEvent.type,
-        message: schema.facilityEvent.message,
-        deviceId: schema.facilityEvent.deviceId,
-        createdAt: schema.facilityEvent.createdAt,
-      })
-      .from(schema.facilityEvent)
-      .where(eq(schema.facilityEvent.facilityId, facilityId))
-      .orderBy(desc(schema.facilityEvent.createdAt))
-      .limit(20);
+    // ── 7. Insights & health ────────────────────────────────────────────
+    const insights = generateInsights(
+      monitored,
+      criticalEventRows.map((row) => row.message),
+      criticalCount,
+      sensorMetrics,
+      anomalyCount,
+      range,
+    );
+    const { healthScore, overallStatus } = assessHealth(
+      devices.map((device) => device.status),
+      criticalCount,
+    );
 
-    const recentAlerts: RecentAlert[] = recentEventRows.map((e) => ({
-      id: e.id,
-      severity: e.severity,
-      type: e.type,
-      message: e.message,
-      deviceId: e.deviceId,
-      deviceName: e.deviceId ? (deviceNameMap.get(e.deviceId) ?? null) : null,
-      createdAt: e.createdAt instanceof Date ? e.createdAt.toISOString() : new Date(e.createdAt).toISOString(),
-    }));
-
-    // ── 8. Insights & health ────────────────────────────────────────────
-    const insights = generateInsights(devices, eventRows, sensorMetrics, anomalyCount, range);
-    const healthScore = calculateHealthScore(devices, sensorMetrics, eventRows);
-
-    const overallStatus: OverallStatus = healthScore >= 80 ? "normal" : healthScore >= 50 ? "attention" : "critical";
-
-    // ── 9. Return ───────────────────────────────────────────────────────
+    // ── 8. Return ───────────────────────────────────────────────────────
     return {
       facilityId,
       facilityName: facility.name,
@@ -457,24 +428,25 @@ export const getFacilityAnalytics = createServerFn({ method: "GET" })
       healthScore,
       zoneCount: zones.length,
       totalDevices,
+      monitoredDevices: monitored.length,
       onlineDevices,
       devicesByType: Object.entries(deviceTypeCounts).map(([type, count]) => ({
         type,
         count,
       })),
       devicesByStatus: Object.entries(deviceStatusCounts).map(([status, count]) => ({ status, count })),
-      eventCounts: Object.entries(eventSeverityCounts).map(([severity, count]) => ({ severity, count })),
-      eventTypeCounts: Object.entries(eventTypeCountResults).map(([type, count]) => ({ type, count })),
+      eventCounts: [...eventSeverityCounts].map(([severity, count]) => ({ severity, count })),
+      eventTypeCounts: [...eventTypeCounts].map(([type, count]) => ({ type, count })),
       eventBuckets,
       totalEventsInRange,
       anomalyCount,
       sensorMetrics,
-      sensorStatusCounts: Object.entries(sensorStatusCountsData).map(([status, count]) => ({ status, count })),
-      totalSensorReadings,
+      totalSensorReadings: readingsInRange?.count ?? 0,
       recordingCount,
       totalRecordingDurationSec,
       recordingsByDevice,
-      recentAlerts,
+      recentAlerts: recentEventRows.map(toAlert),
+      priorityAlerts: priorityEventRows.map(toAlert),
       devices,
       insights,
     } satisfies FacilityAnalytics;

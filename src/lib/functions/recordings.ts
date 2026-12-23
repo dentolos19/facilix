@@ -5,6 +5,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { createDatabase, schema } from "#/lib/database";
 import { requireFacilityAccess } from "#/lib/functions/access";
 import { handleErrors } from "#/lib/functions/middleware";
+import { rowLimit } from "#/lib/functions/query";
 import { getPlugin } from "#/lib/monitoring/plugins";
 
 /** A detection from the vision model. */
@@ -165,7 +166,7 @@ export const getDeviceRecordings = createServerFn({ method: "GET" })
   .handler(async ({ data }) => {
     const db = createDatabase(env.DATABASE);
     await requireFacilityAccess(data.facilityId);
-    const limit = Math.min(Math.max(1, data.limit ?? 50), 200);
+    const limit = rowLimit(data.limit, 50, 200);
 
     const rows = await db
       .select()
@@ -207,7 +208,7 @@ export const getDeviceDetections = createServerFn({ method: "GET" })
   .handler(async ({ data }) => {
     const db = createDatabase(env.DATABASE);
     await requireFacilityAccess(data.facilityId);
-    const limit = Math.min(Math.max(1, data.limit ?? 100), 500);
+    const limit = rowLimit(data.limit, 100, 500);
 
     const rows = await db
       .select()

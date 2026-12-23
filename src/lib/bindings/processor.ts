@@ -3,6 +3,7 @@ import { and, desc, eq, ne } from "drizzle-orm";
 
 import { analyzeSceneAlerts, summarizeVideo } from "#/lib/ai";
 import { createDatabase, schema } from "#/lib/database";
+import { formatCount } from "#/lib/format";
 import { createLogger, describeError } from "#/lib/logs";
 import { selectRepresentativeFrames, type StoredDetectionRef } from "#/lib/monitoring/event-evidence";
 import {
@@ -539,8 +540,8 @@ export class Processor extends WorkflowEntrypoint<Env, ProcessorPayload> {
 
       const summaryText = sceneResults.find((r) => r.summary)?.summary;
       const message = summaryText
-        ? `Segment analyzed: ${summaryText}`
-        : `Segment analyzed — ${detectionCount} detection(s), ${alertCount} alert(s)`;
+        ? `Recording analyzed: ${summaryText}`
+        : `Recording analyzed: ${formatCount(detectionCount, "detection")} and ${formatCount(alertCount, "alert")}`;
 
       await recordEvent(db, observer, facilityId, deviceId, "cctv:segment:analyzed", "info", message, {
         source: "facilix-processor",
@@ -1062,15 +1063,15 @@ function formatAlertMessage(alert: MatchedAlert): string {
   if (alert.pluginId === "loading-bay-operations") {
     if (alert.kind === "object-enters") return `${alert.pluginName}: vehicle arrived`;
     if (alert.kind === "object-leaves") return `${alert.pluginName}: vehicle departed`;
-    return `${alert.pluginName}: possible congestion — ${alert.count ?? 0} vehicles detected`;
+    return `${alert.pluginName}: ${formatCount(alert.count ?? 0, "vehicle")} detected, which may be congestion`;
   }
   if (alert.pluginId === "restricted-area-protection") {
     if (alert.kind === "object-enters") return `${alert.pluginName}: person entered the monitored area`;
-    return `${alert.pluginName}: ${alert.count ?? 0} person(s) visible in the monitored area`;
+    return `${alert.pluginName}: ${formatCount(alert.count ?? 0, "person", "people")} visible in the monitored area`;
   }
   if (alert.kind === "object-enters") return `${alert.pluginName}: monitored object entered`;
   if (alert.kind === "object-leaves") return `${alert.pluginName}: monitored object left`;
-  return `${alert.pluginName}: ${alert.count ?? 0} detection(s) matched the configured limit`;
+  return `${alert.pluginName}: ${formatCount(alert.count ?? 0, "detection")} matched the limit`;
 }
 
 function formatAlertReason(alert: MatchedAlert): string {

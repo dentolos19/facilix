@@ -43,9 +43,18 @@ mock.module("@tanstack/react-start", () => ({
 
 for (const model of ["OBJECT", "VEHICLE"]) process.env[`VITE_VISION_${model}_MODEL`] ??= "test";
 
-const { createFacility, deleteFacility, duplicateFacility, getDevice, getFacilities, loadFacility, saveFacility } =
-  await import("#/lib/functions/facility");
-const { getAllFacilityEvents, getDeviceEvents, getFacilityEvents } = await import("#/lib/functions/events");
+const {
+  createFacility,
+  deleteFacility,
+  duplicateFacility,
+  getDevice,
+  getDeviceStatuses,
+  getFacilities,
+  loadFacility,
+  saveFacility,
+} = await import("#/lib/functions/facility");
+const { groupFacilityEvents, getAllFacilityEvents, getDeviceEvents, getFacilityEvents } =
+  await import("#/lib/functions/events");
 const { getDeviceDetections, getDeviceRecordings } = await import("#/lib/functions/recordings");
 const { addFacilityMember, getFacilityMembers, removeFacilityMember } =
   await import("#/lib/functions/facility-members");
@@ -53,7 +62,7 @@ const { getFacilitySettings, saveFacilitySettings } = await import("#/lib/functi
 const { getFacilityFeed, saveFacilityFeedLayout } = await import("#/lib/functions/facility-feed");
 const { getFacilityAnalytics } = await import("#/lib/functions/analytics");
 const { getAccessibleFacilityProcesses, getFacilityProcesses } = await import("#/lib/functions/facility-processes");
-const { getLatestSensorReading } = await import("#/lib/functions/sensors");
+const { getLatestSensorReading, getSensorHistory } = await import("#/lib/functions/sensors");
 const { clearContainerLogs, getMonitoringStatus, getMonitoringStatuses, startMonitoring, stopMonitoring } =
   await import("#/lib/functions/server");
 
@@ -254,6 +263,8 @@ test("every facility function refuses users who are not members", async () => {
     getDeviceRecordings({ data: { facilityId, deviceId } }),
     getDeviceDetections({ data: { facilityId, deviceId } }),
     getLatestSensorReading({ data: { facilityId, deviceId } }),
+    getSensorHistory({ data: { facilityId, deviceId } }),
+    getDeviceStatuses({ data: { facilityId } }),
     getFacilityMembers({ data: { facilityId } }),
     addFacilityMember({ data: { facilityId, email: "user@example.test" } }),
     removeFacilityMember({ data: { facilityId, userId: stranger.id } }),
@@ -300,6 +311,112 @@ test("events keep loading past a hundred", async () => {
   expect(await getAllFacilityEvents({ data: { facilityId: "ours" } })).toHaveLength(150);
 });
 
+test("unusable limits fall back, and an unusable date is refused", async () => {
+  const facilityId = "ours";
+  for (const limit of [Number.NaN, -5, 1e9, "x" as unknown as number]) {
+    expect(await getAllFacilityEvents({ data: { facilityId, limit } })).toEqual([]);
+    expect(await getFacilityProcesses({ data: { facilityId, limit } })).toEqual([]);
+    expect(await getDeviceRecordings({ data: { deviceId: "our-device", facilityId, limit } })).toEqual([]);
+  }
+  const before = "not a date";
+  await expect(getFacilityEvents({ data: { before, facilityId } })).rejects.toThrow("The date is not valid.");
+  await expect(getFacilityProcesses({ data: { before, facilityId } })).rejects.toThrow("The date is not valid.");
+});
+
+test("analytics count every event and list what needs attention, whatever came after it", async () => {
+  const facilityId = "ours";
+  const now = Date.now();
+  const insert = sqlite.prepare(
+    "INSERT INTO facility_events (id, facility_id, device_id, severity, type, message, data, created_at, updated_at) VALUES (?, 'ours', 'our-device', ?, ?, 'm', '{}', ?, 0)",
+  );
+  sqlite.transaction(() => {
+    insert.run("urgent", "error", "sensor:error", now - 60_000);
+    for (let index = 0; index < 1200; index++) insert.run(`info-${index}`, "info", "monitoring:started", now - index);
+  })();
+  sqlite
+    .query(
+      "INSERT INTO facility_devices (id, facility_id, name, type, status, data, created_at, updated_at) VALUES ('our-signal', 'ours', 'Signal', 'Signal', 'online', '{}', 0, 0)",
+    )
+    .run();
+
+  const analytics = await getFacilityAnalytics({ data: { facilityId } });
+  expect(analytics.totalEventsInRange).toBe(1201);
+  expect(analytics.priorityAlerts.map(({ id }) => id)).toEqual(["urgent"]);
+  expect(analytics.eventBuckets.reduce((total, { error, info }) => total + error + info, 0)).toBe(1201);
+  // The sensor failed after its last reading, and the signal is only drawn on the map.
+  expect(analytics.overallStatus).toBe("critical");
+  expect(analytics.monitoredDevices).toBe(1);
+  expect(analytics.insights.map(({ id }) => id)).not.toContain("silent-devices");
+  expect(await getDeviceStatuses({ data: { facilityId } })).toEqual({ "our-device": "error", "our-signal": "unknown" });
+  expect((await getDevice({ data: { id: "our-device" } })).status).toBe("error");
+});
+
+test("a sensor's history has its highest reading for each step", async () => {
+  const insert = sqlite.prepare(
+    "INSERT INTO sensor_readings (id, facility_id, device_id, sensor_type, value, unit, timestamp, created_at) VALUES (?, 'ours', 'our-device', 't', ?, 'C', ?, 0)",
+  );
+  const step = 15 * 60_000;
+  const start = Math.floor(Date.now() / step) * step - 4 * step;
+  insert.run("low", 1, start + 1000);
+  insert.run("high", 5, start + 2000);
+  insert.run("next", 2, start + step);
+  insert.run("old", 9, start - 48 * 3_600_000);
+  expect(await getSensorHistory({ data: { deviceId: "our-device", facilityId: "ours" } })).toEqual([
+    { time: start, value: 5 },
+    { time: start + step, value: 2 },
+  ]);
+});
+
+test("a sensor that keeps failing is one incident", () => {
+  const event = (id: string, minutes: number, type = "sensor:error", deviceId = "our-device") => {
+    const createdAt = new Date(Date.UTC(2026, 0, 1, 12) - minutes * 60_000);
+    const row = { createdAt, data: {}, deviceId, id, message: "m", severity: "error", type };
+    return {
+      ...row,
+      attachments: [],
+      firstSeen: createdAt,
+      lastSeen: createdAt,
+      occurrenceCount: 1,
+      occurrences: [row],
+    };
+  };
+  const events = [
+    event("a", 0),
+    event("b", 1),
+    event("c", 1, "sensor:error", "other"),
+    event("d", 2),
+    event("e", 2, "x"),
+  ];
+  const grouped = groupFacilityEvents(events as unknown as Parameters<typeof groupFacilityEvents>[0]);
+  expect(grouped.map(({ deviceId, occurrenceCount }) => [deviceId, occurrenceCount])).toEqual([
+    ["our-device", 3],
+    ["other", 1],
+    ["our-device", 1],
+  ]);
+});
+
+test("names have a limit that never blocks saving an older, longer one", async () => {
+  const name = "n".repeat(150);
+  await expect(createFacility({ data: { name } })).rejects.toThrow("up to 100 characters");
+  await saveFacility({ data: { ...input(), name } });
+  expect((await loadFacility({ data: { id: "ours" } })).name).toHaveLength(100);
+  const copy = await duplicateFacility({ data: { id: "ours" } });
+  expect(copy.name).toHaveLength(100);
+  expect(copy.name).toEndWith(" (Copy)");
+});
+
+test("the feed layout keeps only grid positions", async () => {
+  const facilityId = "ours";
+  const save = (layouts: unknown) =>
+    saveFacilityFeedLayout({ data: { facilityId, layouts: layouts as Record<string, never[]> } });
+  const position = { h: 1, i: "our-device", w: 1, x: 0, y: 0 };
+  await save({ huge: [position], lg: [{ ...position, extra: "x".repeat(1000) }] });
+  expect((await getFacilityFeed({ data: { facilityId } })).feedLayout).toEqual({ lg: [position] });
+  for (const layouts of [null, { lg: "x" }, { lg: [{ ...position, x: -1 }] }, { lg: Array(1001).fill(position) }]) {
+    await expect(save(layouts)).rejects.toThrow("The feed layout is not valid.");
+  }
+});
+
 test("the feed shows each sensor's latest reading and keeps the layout when it saves its grid", async () => {
   const insert = sqlite.prepare(
     "INSERT INTO sensor_readings (id, facility_id, device_id, sensor_type, value, unit, timestamp, created_at) VALUES (?, 'ours', 'our-device', 't', ?, 'C', ?, 0)",
@@ -323,6 +440,10 @@ test("members are added once, and removing one closes their live feed", async ()
   await expect(add("stranger@example.test")).rejects.toThrow("already a member");
   await removeFacilityMember({ data: { facilityId: "ours", userId: stranger.id } });
   expect(disconnected).toEqual([stranger.id]);
+  expect(await getFacilityMembers({ data: { facilityId: "ours" } })).toHaveLength(1);
+  await expect(removeFacilityMember({ data: { facilityId: "ours", userId: user.id } })).rejects.toThrow(
+    "at least one member",
+  );
   expect(await getFacilityMembers({ data: { facilityId: "ours" } })).toHaveLength(1);
 });
 
