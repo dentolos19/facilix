@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
-import { eq, getTableColumns, max, sql } from "drizzle-orm";
+import { eq, getColumns, max, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { createDatabase, schema } from "#/lib/database";
@@ -109,7 +109,7 @@ export const getFacilityFeed = createServerFn({ method: "GET" })
 
     // SQLite takes the other columns of a `max()` query from the row that holds the maximum.
     const latestReadings = await db
-      .select({ ...getTableColumns(schema.sensorReading), latest: max(schema.sensorReading.timestamp) })
+      .select({ ...getColumns(schema.sensorReading), latest: max(schema.sensorReading.timestamp) })
       .from(schema.sensorReading)
       .where(eq(schema.sensorReading.facilityId, data.facilityId))
       .groupBy(schema.sensorReading.deviceId);

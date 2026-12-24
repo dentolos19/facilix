@@ -8,11 +8,7 @@ type Param = string | number | bigint | boolean | null | Uint8Array;
 export function createTestD1(): { d1: D1Database; sqlite: Database } {
   const sqlite = new Database(":memory:");
   const dir = join(import.meta.dir, "..", "..", "migrations");
-  for (const file of readdirSync(dir)
-    .filter((name) => name.endsWith(".sql"))
-    .sort()) {
-    sqlite.exec(readFileSync(join(dir, file), "utf8"));
-  }
+  for (const name of readdirSync(dir).sort()) sqlite.exec(readFileSync(join(dir, name, "migration.sql"), "utf8"));
   // D1 always enforces foreign keys.
   sqlite.exec("PRAGMA foreign_keys = ON");
 

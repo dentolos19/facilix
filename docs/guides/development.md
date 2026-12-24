@@ -21,7 +21,8 @@ The `Processor` workflow caches paid detections and AI analyses in R2 beside eac
 
 ## Database
 
-- After changing [`schema.ts`](../../src/lib/database/schema.ts), run `just generate --name <change>`. It moves the new SQL file from `drizzle/` into `migrations/`, because Alchemy refuses a folder that holds drizzle-kit's journal. The migration applies on the next `just start` or deployment. Never edit or rename one that has been deployed.
+- After changing [`schema.ts`](../../src/lib/database/schema.ts), run `bun x drizzle-kit generate --name <change>`. The migration applies on the next `just start` or deployment. Never edit one that has been deployed.
+- Declare a unique column as a named `uniqueIndex`, not with `.unique()`, which would rebuild the table. See [0008](../decisions/0008-drizzle-v1.md).
 - D1 is SQLite and has no interactive transactions. Send related statements as one `batch`, which applies as a whole.
 - A statement takes at most 100 bound parameters. Insert rows in chunks, and match many IDs with `idList` from [`src/lib/database/index.ts`](../../src/lib/database/index.ts).
 - Tests run against an in-memory SQLite database with every migration and D1's limits applied.

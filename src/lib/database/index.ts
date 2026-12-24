@@ -6,7 +6,7 @@ import * as schema from "./schema";
 export { schema };
 
 export function createDatabase(binding: D1Database) {
-  return drizzle(binding, { schema });
+  return drizzle(binding);
 }
 
 /** A list of IDs as one JSON parameter for `inArray`, which keeps large lists below D1's limit of 100 parameters. */

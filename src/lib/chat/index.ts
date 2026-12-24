@@ -1,6 +1,6 @@
 import { toolDefinition } from "@tanstack/ai";
 import { env } from "cloudflare:workers";
-import { and, count, desc, eq, getTableColumns, gte, like, lt, max, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, getColumns, gte, inArray, like, lt, max, or } from "drizzle-orm";
 import { z } from "zod";
 
 import { DAILY_AI_MESSAGE, spendAiRequest } from "#/lib/ai-usage.server";
@@ -74,10 +74,10 @@ async function getAssetMetadata(assetIds: string[]) {
   if (assetIds.length === 0) return new Map<string, { name: string; type: string; size: number }>();
 
   const db = createDatabase(env.DATABASE);
-  const rows = await db.query.asset.findMany({
-    where: (asset, { inArray }) => inArray(asset.id, idList(assetIds)),
-    columns: { id: true, name: true, type: true, size: true },
-  });
+  const rows = await db
+    .select({ id: schema.asset.id, name: schema.asset.name, type: schema.asset.type, size: schema.asset.size })
+    .from(schema.asset)
+    .where(inArray(schema.asset.id, idList(assetIds)));
   return new Map(rows.map((row) => [row.id, { name: row.name, type: row.type, size: row.size }]));
 }
 
@@ -115,7 +115,7 @@ export function createChatTools(facilityId: string, userId: string) {
         db.select().from(schema.facilityDevice).where(eq(schema.facilityDevice.facilityId, facilityId)),
         db
           // SQLite takes the other columns of a `max()` query from the row that holds the maximum.
-          .select({ ...getTableColumns(schema.sensorReading), latest: max(schema.sensorReading.timestamp) })
+          .select({ ...getColumns(schema.sensorReading), latest: max(schema.sensorReading.timestamp) })
           .from(schema.sensorReading)
           .where(eq(schema.sensorReading.facilityId, facilityId))
           .groupBy(schema.sensorReading.deviceId),
@@ -277,10 +277,11 @@ export function createChatTools(facilityId: string, userId: string) {
       const attachments =
         eventIds.length === 0
           ? []
-          : await db.query.eventAttachment.findMany({
-              where: (attachment, { inArray }) => inArray(attachment.eventId, idList(eventIds)),
-              orderBy: (attachment, { asc }) => [asc(attachment.sortOrder)],
-            });
+          : await db
+              .select()
+              .from(schema.eventAttachment)
+              .where(inArray(schema.eventAttachment.eventId, idList(eventIds)))
+              .orderBy(asc(schema.eventAttachment.sortOrder));
       const metadata = await getAssetMetadata(attachments.map((attachment) => attachment.assetId));
       const attachmentsByEvent = new Map<string, typeof attachments>();
       for (const attachment of attachments) {

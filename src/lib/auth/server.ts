@@ -1,7 +1,7 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 
-import { createDatabase } from "#/lib/database";
+import { createDatabase, schema } from "#/lib/database";
 
 export function createAuth(binding: D1Database) {
   const db = createDatabase(binding);
@@ -9,6 +9,12 @@ export function createAuth(binding: D1Database) {
   return betterAuth({
     database: drizzleAdapter(db, {
       provider: "sqlite",
+      schema: {
+        user: schema.user,
+        session: schema.session,
+        account: schema.account,
+        verification: schema.verification,
+      },
     }),
     emailAndPassword: {
       enabled: true,

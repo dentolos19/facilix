@@ -23,47 +23,55 @@ export const asset = sqliteTable("assets", {
     .$onUpdate(() => new Date()),
 });
 
-export const user = sqliteTable("users", {
-  id: text("id")
-    .primaryKey()
-    .$default(() => crypto.randomUUID()),
-  name: text("name").notNull(),
-  email: text("email").notNull().unique(),
-  emailVerified: integer("email_verified", { mode: "boolean" }).notNull(),
-  image: text("image"),
-  role: text("role", { enum: ["user", "admin"] })
-    .notNull()
-    .default("user"),
-  createdAt: integer("created_at", { mode: "timestamp_ms" })
-    .notNull()
-    .$default(() => new Date()),
-  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
-    .notNull()
-    .$default(() => new Date())
-    .$onUpdate(() => new Date()),
-});
+export const user = sqliteTable(
+  "users",
+  {
+    id: text("id")
+      .primaryKey()
+      .$default(() => crypto.randomUUID()),
+    name: text("name").notNull(),
+    email: text("email").notNull(),
+    emailVerified: integer("email_verified", { mode: "boolean" }).notNull(),
+    image: text("image"),
+    role: text("role", { enum: ["user", "admin"] })
+      .notNull()
+      .default("user"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$default(() => new Date()),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$default(() => new Date())
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [uniqueIndex("users_email_unique").on(table.email)],
+);
 
-export const session = sqliteTable("sessions", {
-  id: text("id")
-    .primaryKey()
-    .$default(() => crypto.randomUUID()),
-  expiresAt: integer("expires_at", { mode: "timestamp_ms" })
-    .notNull()
-    .$default(() => new Date()),
-  token: text("token").notNull().unique(),
-  createdAt: integer("created_at", { mode: "timestamp_ms" })
-    .notNull()
-    .$default(() => new Date()),
-  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
-    .notNull()
-    .$default(() => new Date())
-    .$onUpdate(() => new Date()),
-  ipAddress: text("ip_address"),
-  userAgent: text("user_agent"),
-  userId: text("userId")
-    .notNull()
-    .references(() => user.id, { onDelete: "cascade" }),
-});
+export const session = sqliteTable(
+  "sessions",
+  {
+    id: text("id")
+      .primaryKey()
+      .$default(() => crypto.randomUUID()),
+    expiresAt: integer("expires_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$default(() => new Date()),
+    token: text("token").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$default(() => new Date()),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$default(() => new Date())
+      .$onUpdate(() => new Date()),
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
+    userId: text("userId")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+  },
+  (table) => [uniqueIndex("sessions_token_unique").on(table.token)],
+);
 
 export const account = sqliteTable("accounts", {
   id: text("id")

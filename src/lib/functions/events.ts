@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
-import { and, asc, desc, eq, getTableColumns, inArray, lt } from "drizzle-orm";
+import { and, asc, desc, eq, getColumns, inArray, lt } from "drizzle-orm";
 
 import { assetUrl } from "#/lib/assets";
 import { createDatabase, idList, schema } from "#/lib/database";
@@ -60,7 +60,7 @@ async function withAttachments(db: Database, events: FacilityEvent[]): Promise<F
 
   const rows = await db
     .select({
-      ...getTableColumns(schema.eventAttachment),
+      ...getColumns(schema.eventAttachment),
       name: schema.asset.name,
       type: schema.asset.type,
       size: schema.asset.size,

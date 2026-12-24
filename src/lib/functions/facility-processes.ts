@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
-import { and, desc, eq, getTableColumns, inArray, lt } from "drizzle-orm";
+import { and, desc, eq, getColumns, inArray, lt } from "drizzle-orm";
 
 import { createDatabase, idList, schema } from "#/lib/database";
 import type { FacilityProcess } from "#/lib/database/schema";
@@ -86,7 +86,7 @@ async function queryProcesses(query: ProcessQuery, facilityIds?: string[]): Prom
 
   const rows = await db
     .select({
-      ...getTableColumns(schema.facilityProcess),
+      ...getColumns(schema.facilityProcess),
       facilityName: schema.facility.name,
       deviceName: schema.facilityDevice.name,
     })
