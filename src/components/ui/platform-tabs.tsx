@@ -1,5 +1,3 @@
-import type { LucideIcon } from "lucide-react";
-
 import { cn } from "#/lib/utils";
 
 interface PlatformTabsProps<Id extends string> {
@@ -8,7 +6,7 @@ interface PlatformTabsProps<Id extends string> {
   /** Names the tab bar when a page has more than one. */
   label?: string;
   onChange: (id: Id) => void;
-  tabs: readonly { count?: number; icon?: LucideIcon; id: Id; label: string }[];
+  tabs: readonly { id: Id; label: string }[];
 }
 
 const MOVES: Record<string, (index: number, count: number) => number> = {
@@ -42,7 +40,7 @@ export function PlatformTabs<Id extends string>({
       }}
       role="tablist"
     >
-      {tabs.map(({ count, icon: Icon, id, label: tabLabel }) => {
+      {tabs.map(({ id, label: tabLabel }) => {
         const isActive = activeTab === id;
         return (
           <button
@@ -57,9 +55,7 @@ export function PlatformTabs<Id extends string>({
             tabIndex={isActive ? 0 : -1}
             type="button"
           >
-            {Icon ? <Icon aria-hidden className="size-4" /> : null}
             {tabLabel}
-            {count === undefined ? null : <span className="text-muted-foreground tabular-nums">{count}</span>}
             {isActive ? <span className="absolute inset-x-0 bottom-0 h-0.5 bg-foreground" /> : null}
           </button>
         );

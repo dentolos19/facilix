@@ -9,7 +9,7 @@
   "menuAccent": "subtle",
   "tailwind": {
     "config": "",
-    "css": "styles.css",
+    "css": "src/styles.css",
     "baseColor": "neutral",
     "cssVariables": true,
     "prefix": ""

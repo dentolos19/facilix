@@ -1,4 +1,4 @@
-import { createFileRoute, Link, useHydrated, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { Building2Icon, Loader2Icon, PlusIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -20,14 +20,14 @@ import {
   SheetTrigger,
 } from "#/components/ui/sheet";
 import { Skeleton } from "#/components/ui/skeleton";
-import { hasAdminRole, useSession } from "#/lib/auth/client";
+import { useSession } from "#/lib/auth/client";
 import { formatCount, formatRelativeInline } from "#/lib/format";
 import { type FacilityAnalytics, getFacilityAnalytics } from "#/lib/functions/analytics";
 import { createFacility, type FacilityRow, getFacilities } from "#/lib/functions/facility";
 import { generateFacilityLayoutFromFile } from "#/lib/functions/facility-layout";
 import { MAX_FACILITY_NAME_LENGTH } from "#/lib/layouts";
 import type { CanvasItemLayout, CanvasLayoutData, PlacedItem } from "#/lib/placed-items";
-import { getShowAllFacilitiesPreference } from "#/lib/preferences";
+import { showsAllFacilities } from "#/lib/preferences";
 
 import { PlatformPageHeader } from "./-components/platform-page-header";
 
@@ -108,9 +108,8 @@ function FacilityLayoutPreview({ analytics, data }: { analytics?: FacilityAnalyt
 }
 
 function Page() {
-  const { data: session, isPending: isSessionPending } = useSession();
-  const isAdmin = hasAdminRole(session?.user);
-  const userId = session?.user.id;
+  const { data: session } = useSession();
+  const includeAll = showsAllFacilities(session?.user);
   const [facilities, setFacilities] = useState<FacilityRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -118,24 +117,20 @@ function Page() {
   const [isSheetOpen, setIsSheetOpen] = useState(false);
   const [newFacilityName, setNewFacilityName] = useState("");
   const [newFacilityLayoutImage, setNewFacilityLayoutImage] = useState<File | null>(null);
-  const isHydrated = useHydrated();
-  const showAllFacilities = isHydrated && isAdmin && userId ? getShowAllFacilitiesPreference(userId) : false;
   const [analytics, setAnalytics] = useState<Record<string, FacilityAnalytics>>({});
   const navigate = useNavigate();
-  const isPreferenceLoaded = isHydrated && !isSessionPending && (!isAdmin || Boolean(userId));
 
   const fetchFacilities = useCallback(async () => {
     setIsLoading(true);
     setError(null);
     try {
-      const data = await getFacilities({ data: { includeAll: isAdmin && showAllFacilities } });
-      const facilities = data as FacilityRow[];
+      const facilities = await getFacilities({ data: { includeAll } });
       setFacilities(facilities);
 
       // Each card fills in its own condition, so one slow facility never holds up the list.
       for (const { id } of facilities) {
         getFacilityAnalytics({ data: { facilityId: id } })
-          .then((result) => setAnalytics((current) => ({ ...current, [id]: result as FacilityAnalytics })))
+          .then((result) => setAnalytics((current) => ({ ...current, [id]: result })))
           .catch(() => {});
       }
     } catch {
@@ -143,10 +138,9 @@ function Page() {
     } finally {
       setIsLoading(false);
     }
-  }, [isAdmin, showAllFacilities]);
+  }, [includeAll]);
 
   useEffect(() => {
-    if (isSessionPending || !isPreferenceLoaded) return;
     let cancelled = false;
     void Promise.resolve().then(() => {
       if (!cancelled) void fetchFacilities();
@@ -154,7 +148,7 @@ function Page() {
     return () => {
       cancelled = true;
     };
-  }, [fetchFacilities, isPreferenceLoaded, isSessionPending]);
+  }, [fetchFacilities]);
 
   const handleCreateFacility = useCallback(
     async (e: React.FormEvent) => {

@@ -1,4 +1,4 @@
-import { createFileRoute, useHydrated, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { LogOutIcon } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useState } from "react";
@@ -10,7 +10,7 @@ import { Field, FieldContent, FieldDescription, FieldLabel } from "#/components/
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
 import { Switch } from "#/components/ui/switch";
 import { hasAdminRole, signOut, useSession } from "#/lib/auth/client";
-import { getShowAllFacilitiesPreference, setShowAllFacilitiesPreference } from "#/lib/preferences";
+import { setShowsAllFacilities, showsAllFacilities } from "#/lib/preferences";
 
 import { PlatformPageHeader } from "./-components/platform-page-header";
 
@@ -27,20 +27,15 @@ const THEME_OPTIONS = [
 
 function Page() {
   const { theme, setTheme } = useTheme();
-  const { data: session, isPending: isSessionPending } = useSession();
-  const isAdmin = hasAdminRole(session?.user);
-  const userId = session?.user.id;
-  const mounted = useHydrated();
-  const [, refreshPreference] = useState(0);
-  const showAllFacilities = mounted && isAdmin && userId ? getShowAllFacilitiesPreference(userId) : false;
-  const isFacilityPreferenceLoaded = mounted && !isSessionPending && (!isAdmin || Boolean(userId));
+  const { data: session } = useSession();
+  const user = session?.user;
+  const [isShowingAll, setIsShowingAll] = useState(() => showsAllFacilities(user));
   const navigate = useNavigate();
   const [isSigningOut, setIsSigningOut] = useState(false);
 
-  const handleShowAllFacilitiesChange = (checked: boolean) => {
-    if (!userId) return;
-    setShowAllFacilitiesPreference(userId, checked);
-    refreshPreference((value) => value + 1);
+  const changeShowingAll = (isEnabled: boolean) => {
+    setShowsAllFacilities(user, isEnabled);
+    setIsShowingAll(isEnabled);
   };
 
   const handleSignOut = async () => {
@@ -70,7 +65,7 @@ function Page() {
                 <FieldLabel htmlFor="theme-select">Theme</FieldLabel>
                 <FieldDescription>Saved on this device.</FieldDescription>
               </FieldContent>
-              <Select onValueChange={setTheme} value={mounted ? theme : undefined}>
+              <Select onValueChange={setTheme} value={theme}>
                 <SelectTrigger className="w-44" id="theme-select">
                   <SelectValue placeholder="Select a theme" />
                 </SelectTrigger>
@@ -88,7 +83,7 @@ function Page() {
           </CardContent>
         </Card>
 
-        {isAdmin ? (
+        {hasAdminRole(user) ? (
           <Card>
             <CardHeader>
               <CardTitle>Administration</CardTitle>
@@ -99,12 +94,7 @@ function Page() {
                   <FieldLabel htmlFor="show-all-facilities">Show All Facilities</FieldLabel>
                   <FieldDescription>Lists every facility, including those where you are not a member.</FieldDescription>
                 </FieldContent>
-                <Switch
-                  checked={showAllFacilities}
-                  disabled={!isFacilityPreferenceLoaded}
-                  id="show-all-facilities"
-                  onCheckedChange={handleShowAllFacilitiesChange}
-                />
+                <Switch checked={isShowingAll} id="show-all-facilities" onCheckedChange={changeShowingAll} />
               </Field>
             </CardContent>
           </Card>
@@ -116,8 +106,8 @@ function Page() {
           </CardHeader>
           <CardContent className="flex flex-wrap items-center justify-between gap-4">
             <div className="min-w-0">
-              <p className="truncate text-sm font-medium">{session?.user.name ?? "Signed In"}</p>
-              <p className="truncate text-muted-foreground">{session?.user.email}</p>
+              <p className="truncate text-sm font-medium">{user?.name}</p>
+              <p className="truncate text-muted-foreground">{user?.email}</p>
             </div>
             <Button disabled={isSigningOut} onClick={() => void handleSignOut()} variant="outline">
               <LogOutIcon data-icon="inline-start" />

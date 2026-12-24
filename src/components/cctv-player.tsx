@@ -94,16 +94,14 @@ function liveOffsetSec(periodSec: number): number {
  */
 function useLivePlayer(
   videoRef: RefObject<HTMLVideoElement | null>,
-  src: string | null | undefined,
+  src: string,
   periodSec: number | undefined,
 ): PlayerState {
   const [state, setState] = useState<PlayerState>("idle");
 
   useEffect(() => {
     const video = videoRef.current;
-    if (!video || !src) {
-      return;
-    }
+    if (!video) return;
 
     setState("loading");
     video.loop = true;
@@ -166,7 +164,7 @@ function useLivePlayer(
 function LivePlayer({
   className,
   hasControls,
-  isDetecting = false,
+  isDetecting,
   name,
   periodSec,
   src,
@@ -200,7 +198,7 @@ function LivePlayer({
         playsInline
         ref={videoRef}
       />
-      <ObjectDetectionOverlay enabled={isDetecting} videoRef={videoRef} />
+      {isDetecting ? <ObjectDetectionOverlay videoRef={videoRef} /> : null}
 
       {state === "loading" || state === "error" ? (
         <div

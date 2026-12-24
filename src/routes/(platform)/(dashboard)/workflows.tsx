@@ -61,7 +61,7 @@ function Page() {
           },
         });
         // A slow answer for an earlier filter never replaces the current one.
-        if (currentRequest === requestId.current) startTransition(() => setProcesses(data as FacilityProcessRow[]));
+        if (currentRequest === requestId.current) startTransition(() => setProcesses(data));
       } catch {
         if (currentRequest === requestId.current) setError("Unable to load the workflows. Please try again.");
       } finally {

@@ -1,10 +1,14 @@
-const SHOW_ALL_FACILITIES_KEY = "facilix.show-all-facilities";
+import { hasAdminRole } from "#/lib/auth/client";
 
-export function getShowAllFacilitiesPreference(userId: string) {
-  if (typeof window === "undefined") return false;
-  return window.localStorage.getItem(`${SHOW_ALL_FACILITIES_KEY}.${userId}`) === "true";
+type User = { id: string } | undefined;
+
+const showAllKey = (user: { id: string }) => `facilix.show-all-facilities.${user.id}`;
+
+/** Whether an admin chose, in this browser, to list the facilities where they are not a member too. */
+export function showsAllFacilities(user: User): boolean {
+  return user !== undefined && hasAdminRole(user) && localStorage.getItem(showAllKey(user)) === "true";
 }
 
-export function setShowAllFacilitiesPreference(userId: string, enabled: boolean) {
-  window.localStorage.setItem(`${SHOW_ALL_FACILITIES_KEY}.${userId}`, String(enabled));
+export function setShowsAllFacilities(user: User, isEnabled: boolean) {
+  if (user) localStorage.setItem(showAllKey(user), String(isEnabled));
 }

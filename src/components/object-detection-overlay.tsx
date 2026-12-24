@@ -3,17 +3,9 @@ import { useEffect, useRef, useState } from "react";
 
 import { formatCount } from "#/lib/format";
 
-// ─── Props ───────────────────────────────────────────────────────────────────
+const MIN_INFERENCE_INTERVAL_MS = 125;
 
-interface ObjectDetectionOverlayProps {
-  enabled: boolean;
-  videoRef: React.RefObject<HTMLVideoElement | null>;
-}
-
-type DetectorStatus = "idle" | "loading" | "ready" | "error";
-
-// ─── Color palette for bounding boxes (indexed by category index) ───────────
-
+/** One color per kind of object, by its category index. */
 const BOX_COLORS = [
   "#FF6B6B",
   "#4ECDC4",
@@ -29,145 +21,83 @@ const BOX_COLORS = [
   "#82E0AA",
 ];
 
-// ─── Component ───────────────────────────────────────────────────────────────
-
-export function ObjectDetectionOverlay({ enabled, videoRef }: ObjectDetectionOverlayProps) {
+/** Marks the objects in a playing video, about eight times a second. Everything runs in the browser. */
+export function ObjectDetectionOverlay({ videoRef }: { videoRef: React.RefObject<HTMLVideoElement | null> }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [detectionCount, setDetectionCount] = useState(0);
-  const [status, setStatus] = useState<DetectorStatus>("idle");
-
-  // Store enabled in a ref so the animation loop can check it without
-  // restarting the effect on every toggle.
-  const enabledRef = useRef(enabled);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
 
   useEffect(() => {
-    enabledRef.current = enabled;
-  }, [enabled]);
+    let detector: Awaited<ReturnType<typeof createDetector>> | undefined;
+    let isActive = true;
+    let frameRequest = 0;
+    let lastInference = 0;
 
-  useEffect(() => {
-    if (!enabled) {
-      clearCanvas(canvasRef.current);
-      return;
-    }
-
-    let detector: Awaited<ReturnType<typeof createDetector>> | null = null;
-    let active = true;
-    let rafId: number | null = null;
-
-    // ── Init ──────────────────────────────────────────────────────────────
-
-    async function init() {
-      if (!active) return;
-      setStatus("loading");
-
+    async function start() {
       try {
         detector = await createDetector();
-        if (!active) {
-          detector.close();
+      } catch {
+        if (isActive) setStatus("error");
+        return;
+      }
+      if (!isActive) {
+        detector.close();
+        return;
+      }
+      setStatus("ready");
+      frameRequest = requestAnimationFrame(onFrame);
+    }
+
+    function onFrame(now: DOMHighResTimeStamp) {
+      if (!isActive) return;
+      const video = videoRef.current;
+      if (
+        video &&
+        detector &&
+        video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
+        video.videoWidth > 0 &&
+        now - lastInference >= MIN_INFERENCE_INTERVAL_MS
+      ) {
+        lastInference = now;
+        try {
+          const result = detector.detectForVideo(video, performance.now());
+          setDetectionCount(result.detections.length);
+          drawDetections(video, result, canvasRef.current);
+        } catch {
+          // Reading pixels from cross-origin video fails unless the source sends CORS headers. Simulated feeds are
+          // same-origin; external sources must.
+          isActive = false;
+          setStatus("error");
           return;
         }
-        setStatus("ready");
-        startLoop();
-      } catch {
-        if (!active) return;
-        setStatus("error");
       }
+      if (video && "requestVideoFrameCallback" in video) video.requestVideoFrameCallback(onFrame);
+      else frameRequest = requestAnimationFrame(onFrame);
     }
 
-    // ── Loop ───────────────────────────────────────────────────────────────
-
-    function startLoop() {
-      // Throttle to ~8 FPS
-      let lastInference = 0;
-      const minInterval = 125; // ms
-
-      function onFrame(now: DOMHighResTimeStamp, _metadata?: unknown) {
-        if (!active) return;
-
-        const video = videoRef.current;
-        if (!video) {
-          // Video may be null temporarily; chain via RAF until available
-          rafId = requestAnimationFrame(onFrame);
-          return;
-        }
-
-        if (
-          enabledRef.current &&
-          detector &&
-          video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
-          video.videoWidth > 0 &&
-          video.videoHeight > 0
-        ) {
-          const elapsed = now - lastInference;
-          if (elapsed >= minInterval) {
-            lastInference = now;
-            runInference(video, detector);
-          }
-        }
-
-        // Chain: prefer requestVideoFrameCallback, fall back to RAF
-        if (typeof video.requestVideoFrameCallback === "function") {
-          video.requestVideoFrameCallback(onFrame);
-        } else {
-          rafId = requestAnimationFrame(onFrame);
-        }
-      }
-
-      // Start the chain via RAF to ensure video ref is available
-      rafId = requestAnimationFrame(onFrame);
-    }
-
-    // ── Run one inference frame ───────────────────────────────────────────
-
-    function runInference(video: HTMLVideoElement, det: NonNullable<typeof detector>) {
-      try {
-        const results = det.detectForVideo(video, performance.now()) as ObjectDetectorResult;
-        setDetectionCount(results.detections.length);
-        drawDetections(video, results, canvasRef.current);
-      } catch {
-        // Reading pixels from cross-origin video fails unless the source sends
-        // CORS headers. Simulated feeds are same-origin; external sources must.
-        if (!active) return;
-        active = false;
-        setDetectionCount(0);
-        setStatus("error");
-        clearCanvas(canvasRef.current);
-      }
-    }
-
-    // ── Teardown ──────────────────────────────────────────────────────────
-
-    // Capture ref value before cleanup runs to avoid stale access warning
-    const canvas = canvasRef.current;
-
-    init();
-
+    void start();
     return () => {
-      active = false;
-      if (rafId !== null) cancelAnimationFrame(rafId);
-      if (detector) detector.close();
-      clearCanvas(canvas);
+      isActive = false;
+      cancelAnimationFrame(frameRequest);
+      detector?.close();
     };
-  }, [enabled, videoRef]);
-
-  // ── Render ────────────────────────────────────────────────────────────────
+  }, [videoRef]);
 
   return (
     <>
-      <canvas className="pointer-events-none absolute inset-0 z-10 size-full" ref={canvasRef} />
-
-      {enabled && status !== "idle" ? (
-        <span
-          className="pointer-events-none absolute top-2 right-2 z-20 bg-black/70 px-1.5 py-1 text-[11px] leading-none font-medium text-white"
-          role="status"
-        >
-          {status === "loading"
-            ? "Loading detection…"
-            : status === "error"
-              ? "Detection is unavailable for this video"
-              : formatCount(detectionCount, "object")}
-        </span>
-      ) : null}
+      {status === "error" ? null : (
+        <canvas className="pointer-events-none absolute inset-0 z-10 size-full" ref={canvasRef} />
+      )}
+      <span
+        className="pointer-events-none absolute top-2 right-2 z-20 bg-black/70 px-1.5 py-1 text-[11px] leading-none font-medium text-white"
+        role="status"
+      >
+        {status === "loading"
+          ? "Loading detection…"
+          : status === "error"
+            ? "Detection is unavailable for this video"
+            : formatCount(detectionCount, "object")}
+      </span>
     </>
   );
 }
@@ -191,13 +121,6 @@ async function createDetector() {
     maxResults: 8,
     runningMode: "VIDEO",
   });
-}
-
-function clearCanvas(canvas: HTMLCanvasElement | null) {
-  if (!canvas) return;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return;
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
 }
 
 function drawDetections(video: HTMLVideoElement, result: ObjectDetectorResult, canvas: HTMLCanvasElement | null) {
@@ -254,10 +177,7 @@ function drawDetections(video: HTMLVideoElement, result: ObjectDetectorResult, c
   const originX = offsetX * (bufferW / cw);
   const originY = offsetY * (bufferH / ch);
 
-  const detections = result.detections ?? [];
-
-  for (let i = 0; i < detections.length; i++) {
-    const detection = detections[i];
+  for (const detection of result.detections) {
     const box = detection.boundingBox;
     if (!box) continue;
 
@@ -288,6 +208,6 @@ function drawDetections(video: HTMLVideoElement, result: ObjectDetectorResult, c
 
     // Draw label text
     ctx.fillStyle = "#000";
-    ctx.fillText(label, x + labelPadding, y - labelHeight + labelHeight - 4);
+    ctx.fillText(label, x + labelPadding, y - 4);
   }
 }
