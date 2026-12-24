@@ -26,15 +26,15 @@ import { useIsMobile } from "#/hooks/use-mobile";
 import { useMonitoring } from "#/hooks/use-monitoring";
 import { usePageTitle } from "#/hooks/use-page-title";
 import { formatCount } from "#/lib/format";
-import { type FacilityEventView, groupFacilityEvents } from "#/lib/functions/events";
 import { deleteFacility, duplicateFacility, loadFacility, saveFacility } from "#/lib/functions/facility";
 import { generateFacilityLayoutFromFile } from "#/lib/functions/facility-layout";
 import { getFacilitySettings, saveFacilitySettings } from "#/lib/functions/facility-settings";
-import { clearContainerLogs } from "#/lib/functions/server";
+import { clearFacilityEvents } from "#/lib/functions/monitoring";
 import type { JsonObject } from "#/lib/json";
 import { createFacilityLayoutDocument, parseImportedFacilityLayout } from "#/lib/layouts";
+import { DEFAULT_FACILITY_SETTINGS, type FacilitySettings } from "#/lib/monitoring/event-types";
 import { isMonitored } from "#/lib/monitoring/health";
-import { DEFAULT_FACILITY_SETTINGS, type FacilitySettings } from "#/lib/monitoring/logs";
+import { groupIncidents, type Incident } from "#/lib/monitoring/incidents";
 import {
   deselectRemoved,
   findEvent,
@@ -211,9 +211,9 @@ function FacilityPage({ facilityId }: { facilityId: string }) {
 
   const itemsById = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
   const deviceNames = useMemo(() => new Map(items.map((item) => [item.id, item.name || item.type])), [items]);
-  const incidents = useMemo<FacilityEventView[]>(
+  const incidents = useMemo<Incident[]>(
     () =>
-      groupFacilityEvents(
+      groupIncidents(
         events.map((event) => {
           const device = event.deviceId ? itemsById.get(event.deviceId) : undefined;
           return {
@@ -269,7 +269,7 @@ function FacilityPage({ facilityId }: { facilityId: string }) {
 
   const clearEvents = async () => {
     try {
-      await clearContainerLogs({ data: { facilityId } });
+      await clearFacilityEvents({ data: { facilityId } });
       clear();
       setSelection((current) => (current?.kind === "event" ? null : current));
       toast.success("Events cleared.");

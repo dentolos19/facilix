@@ -20,8 +20,8 @@ import {
 
 import type { FacilityProcessStatus } from "#/lib/functions/facility-processes";
 import type { DeviceStatus } from "#/lib/monitoring/device-status";
+import type { LogSeverity } from "#/lib/monitoring/event-types";
 import type { OverallStatus } from "#/lib/monitoring/health";
-import type { LogSeverity } from "#/lib/monitoring/logs";
 import type { MonitoringStatus } from "#/lib/monitoring/types";
 import { cn } from "#/lib/utils";
 

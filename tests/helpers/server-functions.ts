@@ -1,7 +1,7 @@
 import { beforeEach, expect, mock, spyOn, test } from "bun:test";
 
-import { addFacility, addRecording, ORIGIN, signUp } from "./helpers/auth";
-import { createTestBucket, createTestD1 } from "./helpers/d1";
+import { addFacility, addRecording, ORIGIN, signUp } from "./auth";
+import { createTestBucket, createTestD1 } from "./d1";
 
 const database = createTestD1();
 const { sqlite } = database;
@@ -58,8 +58,7 @@ const {
   loadFacility,
   saveFacility,
 } = await import("#/lib/functions/facility");
-const { groupFacilityEvents, getAllFacilityEvents, getDeviceEvents, getFacilityEvents } =
-  await import("#/lib/functions/events");
+const { getAllFacilityEvents, getDeviceEvents, getFacilityEvents } = await import("#/lib/functions/events");
 const { getDeviceDetections, getDeviceRecordings } = await import("#/lib/functions/recordings");
 const { addFacilityMember, getFacilityMembers, removeFacilityMember } =
   await import("#/lib/functions/facility-members");
@@ -68,8 +67,8 @@ const { getFacilityFeed, saveFacilityFeedLayout } = await import("#/lib/function
 const { getFacilityAnalytics } = await import("#/lib/functions/analytics");
 const { getAccessibleFacilityProcesses, getFacilityProcesses } = await import("#/lib/functions/facility-processes");
 const { getLatestSensorReading, getSensorHistory } = await import("#/lib/functions/sensors");
-const { clearContainerLogs, getMonitoringStatus, startMonitoring, stopMonitoring } =
-  await import("#/lib/functions/server");
+const { clearFacilityEvents, getMonitoringStatus, startMonitoring, stopMonitoring } =
+  await import("#/lib/functions/monitoring");
 
 const user = await signUp(database.d1, "user");
 const stranger = await signUp(database.d1, "stranger");
@@ -283,7 +282,7 @@ test("every facility function refuses users who are not members", async () => {
     getMonitoringStatus({ data: { facilityId } }),
     startMonitoring({ data: { facilityId } }),
     stopMonitoring({ data: { facilityId } }),
-    clearContainerLogs({ data: { facilityId } }),
+    clearFacilityEvents({ data: { facilityId } }),
   ]);
   for (const result of results) {
     expect(result.status === "rejected" && result.reason.message).toBe("You do not have access to this facility.");
@@ -423,34 +422,6 @@ test("a sensor's history has its highest reading for each step", async () => {
   expect(await getSensorHistory({ data: { deviceId: "our-device", facilityId: "ours" } })).toEqual([
     { time: start, value: 5 },
     { time: start + step, value: 2 },
-  ]);
-});
-
-test("a sensor that keeps failing is one incident", () => {
-  const event = (id: string, minutes: number, type = "sensor:error", deviceId = "our-device") => {
-    const createdAt = new Date(Date.UTC(2026, 0, 1, 12) - minutes * 60_000);
-    const row = { createdAt, data: {}, deviceId, id, message: "m", severity: "error", type };
-    return {
-      ...row,
-      attachments: [],
-      firstSeen: createdAt,
-      lastSeen: createdAt,
-      occurrenceCount: 1,
-      occurrences: [row],
-    };
-  };
-  const events = [
-    event("a", 0),
-    event("b", 1),
-    event("c", 1, "sensor:error", "other"),
-    event("d", 2),
-    event("e", 2, "x"),
-  ];
-  const grouped = groupFacilityEvents(events as unknown as Parameters<typeof groupFacilityEvents>[0]);
-  expect(grouped.map(({ deviceId, occurrenceCount }) => [deviceId, occurrenceCount])).toEqual([
-    ["our-device", 3],
-    ["other", 1],
-    ["our-device", 1],
   ]);
 });
 

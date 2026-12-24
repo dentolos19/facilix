@@ -10,7 +10,7 @@ import { ToggleGroup, ToggleGroupItem } from "#/components/ui/toggle-group";
 import { formatClock, formatDay, formatExact } from "#/lib/format";
 import type { FacilityEventRow } from "#/lib/functions/events";
 import { eventDataRows } from "#/lib/monitoring/event-data";
-import { logTypeLabel } from "#/lib/monitoring/logs";
+import { logTypeLabel } from "#/lib/monitoring/event-types";
 
 type LoggedEvent = FacilityEventRow & { deviceName?: string };
 

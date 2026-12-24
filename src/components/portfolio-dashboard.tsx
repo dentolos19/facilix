@@ -17,7 +17,7 @@ import { ToggleGroup, ToggleGroupItem } from "#/components/ui/toggle-group";
 import type { PortfolioFacility } from "#/hooks/use-portfolio-analytics";
 import { formatCount, formatDateTime } from "#/lib/format";
 import type { AnalyticsTimeRange, FacilityAnalytics } from "#/lib/functions/analytics";
-import type { LogSeverity } from "#/lib/monitoring/logs";
+import type { LogSeverity } from "#/lib/monitoring/event-types";
 import { cn } from "#/lib/utils";
 
 export const RANGE_LABELS: Record<AnalyticsTimeRange, string> = {

@@ -1,4 +1,4 @@
-/** Current state of a facility's monitoring. */
+/** Current state of a facility's monitoring. Only the browser uses `starting` and `stopping`, while it waits. */
 export type MonitoringStatus = "starting" | "running" | "stopping" | "stopped" | "error";
 
 /**
@@ -17,6 +17,4 @@ export interface FacilityEvent {
  * Messages sent from the Observer DO to all connected WebSocket clients.
  */
 export type ObserverSocketMessage =
-  | { type: "snapshot"; events: FacilityEvent[] }
-  | { type: "event"; event: FacilityEvent }
-  | { type: "status"; status: MonitoringStatus };
+  { type: "snapshot"; events: FacilityEvent[] } | { type: "event"; event: FacilityEvent };

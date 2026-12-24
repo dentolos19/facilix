@@ -7,8 +7,8 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "#/components/u
 import { ScrollArea } from "#/components/ui/scroll-area";
 import { ToggleGroup, ToggleGroupItem } from "#/components/ui/toggle-group";
 import { formatCount, formatRelative } from "#/lib/format";
-import type { FacilityEventView } from "#/lib/functions/events";
-import type { LogSeverity } from "#/lib/monitoring/logs";
+import type { LogSeverity } from "#/lib/monitoring/event-types";
+import type { Incident } from "#/lib/monitoring/incidents";
 import { isDeviceSelected, isEventSelected, type MonitoringSelection } from "#/lib/monitoring/selection";
 import { cn } from "#/lib/utils";
 
@@ -26,7 +26,7 @@ export function EventsPanel({
   onSelectEvent,
   onSelectDevice,
 }: {
-  events: FacilityEventView[];
+  events: Incident[];
   isLoading: boolean;
   selection: MonitoringSelection;
   onSelectEvent: (eventId: string) => void;
@@ -105,7 +105,7 @@ function EventRow({
   onSelect,
   onSelectDevice,
 }: {
-  event: FacilityEventView;
+  event: Incident;
   isRelated: boolean;
   isSelected: boolean;
   onSelect: () => void;

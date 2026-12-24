@@ -6,7 +6,7 @@ import { createDatabase, schema } from "#/lib/database";
 import { requireFacilityAccess } from "#/lib/functions/access";
 import { handleErrors } from "#/lib/functions/middleware";
 import { rowLimit } from "#/lib/functions/query";
-import type { LogSeverity } from "#/lib/monitoring/logs";
+import type { LogSeverity } from "#/lib/monitoring/event-types";
 import { getPlugin } from "#/lib/monitoring/plugins";
 
 type SegmentRow = typeof schema.videoSegment.$inferSelect;

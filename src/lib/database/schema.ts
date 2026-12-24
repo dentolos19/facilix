@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { index, integer, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 import type { JsonObject } from "#/lib/json";
-import type { FacilitySettings } from "#/lib/monitoring/logs";
+import type { FacilitySettings } from "#/lib/monitoring/event-types";
 import type { WorkflowDetection } from "#/lib/monitoring/roboflow";
 import type { CanvasLayoutData } from "#/lib/placed-items";
 
@@ -200,7 +200,7 @@ export const facilityEvent = sqliteTable(
       .notNull()
       .references(() => facility.id, { onDelete: "cascade" }),
     deviceId: text("device_id").references(() => facilityDevice.id, { onDelete: "cascade" }),
-    severity: text("severity").notNull(),
+    severity: text("severity", { enum: ["info", "warn", "error"] }).notNull(),
     type: text("type").notNull(),
     message: text("message").notNull(),
     data: text("data", { mode: "json" }).$type<JsonObject>().notNull(),
@@ -233,9 +233,11 @@ export const eventAttachment = sqliteTable(
     assetId: text("asset_id")
       .notNull()
       .references(() => asset.id, { onDelete: "cascade" }),
-    kind: text("kind").notNull(),
-    variant: text("variant").notNull(),
-    role: text("role").notNull().default("supporting"),
+    kind: text("kind", { enum: ["image", "video"] }).notNull(),
+    variant: text("variant", { enum: ["source-segment", "annotated-frame", "original-frame"] }).notNull(),
+    role: text("role", { enum: ["primary", "supporting", "source"] })
+      .notNull()
+      .default("supporting"),
     sortOrder: integer("sort_order").notNull().default(0),
     metadata: text("metadata", { mode: "json" }).$type<JsonObject>().default({}).notNull(),
     createdAt: integer("created_at", { mode: "timestamp_ms" })
@@ -423,17 +425,11 @@ export const videoFrame = sqliteTable(
 );
 
 export type User = typeof user.$inferSelect;
-export type Session = typeof session.$inferSelect;
 export type Account = typeof account.$inferSelect;
-export type Verification = typeof verification.$inferSelect;
 export type Asset = typeof asset.$inferSelect;
 export type Facility = typeof facility.$inferSelect;
-export type FacilityMember = typeof facilityMember.$inferSelect;
-export type FacilityDevice = typeof facilityDevice.$inferSelect;
 export type FacilityEvent = typeof facilityEvent.$inferSelect;
 export type EventAttachment = typeof eventAttachment.$inferSelect;
-export type VideoSegment = typeof videoSegment.$inferSelect;
 export type FacilityProcess = typeof facilityProcess.$inferSelect;
 export type SensorReading = typeof sensorReading.$inferSelect;
-export type IdempotencyKey = typeof idempotencyKey.$inferSelect;
 export type VideoFrame = typeof videoFrame.$inferSelect;

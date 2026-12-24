@@ -24,7 +24,7 @@ import {
   removeFacilityMember,
 } from "#/lib/functions/facility-members";
 import { MAX_FACILITY_NAME_LENGTH } from "#/lib/layouts";
-import { type FacilitySettings, LOG_CATEGORY_LABELS, logTypesByCategory } from "#/lib/monitoring/logs";
+import { type FacilitySettings, LOG_CATEGORY_LABELS, logTypesByCategory } from "#/lib/monitoring/event-types";
 
 const TABS = [
   { id: "general", label: "General" },

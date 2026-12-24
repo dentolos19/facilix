@@ -15,8 +15,9 @@ import {
   formatMeasurement,
   formatRelativeInline,
 } from "#/lib/format";
-import type { FacilityEventAttachmentRow, FacilityEventView } from "#/lib/functions/events";
+import type { EventAttachmentRow } from "#/lib/functions/events";
 import { isRecord } from "#/lib/json";
+import type { Incident } from "#/lib/monitoring/incidents";
 import { cn } from "#/lib/utils";
 
 import { DetailsPanel, DetailsSection } from "./details-panel";
@@ -71,7 +72,7 @@ export function EventDetailsPanel({
   event,
   onSelectDevice,
 }: {
-  event: FacilityEventView;
+  event: Incident;
   onSelectDevice: (deviceId: string) => void;
 }) {
   const primary =
@@ -244,7 +245,7 @@ function EvidenceDialog({
   onOpenChange,
   open,
 }: {
-  attachment: FacilityEventAttachmentRow;
+  attachment: EventAttachmentRow;
   deviceName: string;
   onError: () => void;
   onOpenChange: (open: boolean) => void;
@@ -310,8 +311,8 @@ function EventAttachmentViewer({
   onOpenZoom,
   onAttachmentError,
 }: {
-  attachments: FacilityEventAttachmentRow[];
-  selectedAttachment: FacilityEventAttachmentRow | null;
+  attachments: EventAttachmentRow[];
+  selectedAttachment: EventAttachmentRow | null;
   failedIds: ReadonlySet<string>;
   onSelectAttachment: (id: string) => void;
   onOpenZoom: () => void;
@@ -395,7 +396,7 @@ function EventEvidenceImage({
   style,
   onError,
 }: {
-  attachment: FacilityEventAttachmentRow;
+  attachment: EventAttachmentRow;
   alt: string;
   className?: string;
   imageClassName?: string;
@@ -435,10 +436,7 @@ function EventEvidenceImage({
   );
 }
 
-function buildAttachmentContext(
-  attachment: FacilityEventAttachmentRow | null,
-  event: FacilityEventView,
-): string | null {
+function buildAttachmentContext(attachment: EventAttachmentRow | null, event: Incident): string | null {
   const metadata = attachment?.metadata ?? {};
   const rawDetections = Array.isArray(metadata.detections)
     ? metadata.detections
@@ -490,7 +488,7 @@ interface EventFinding {
   pluginName: string | null;
   reason: string | null;
   recommendedAction: string | null;
-  severity: FacilityEventView["severity"];
+  severity: Incident["severity"];
 }
 
 function buildFindings(value: unknown): EventFinding[] {

@@ -1,4 +1,4 @@
-import type { FacilityEventView } from "#/lib/functions/events";
+import type { Incident } from "#/lib/monitoring/incidents";
 
 export type MonitoringSelection =
   { kind: "event"; eventId: string } | { kind: "device"; deviceId: string } | { kind: "zone"; zoneId: string } | null;
@@ -30,7 +30,7 @@ export function deselectRemoved(selection: MonitoringSelection, removedIds: Read
 }
 
 /** Finds a grouped event by the ID of any event in the group, because a repeat gives the group a new ID. */
-export function findEvent(events: FacilityEventView[], eventId: string): FacilityEventView | undefined {
+export function findEvent(events: Incident[], eventId: string): Incident | undefined {
   return (
     events.find((event) => event.id === eventId) ??
     events.find((event) => event.occurrences.some((occurrence) => occurrence.id === eventId))

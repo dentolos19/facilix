@@ -1,5 +1,6 @@
 import type { createDatabase } from "#/lib/database";
 import * as schema from "#/lib/database/schema";
+import type { EventAttachment } from "#/lib/database/schema";
 import type { JsonObject } from "#/lib/json";
 import { createLogger } from "#/lib/logs";
 
@@ -14,15 +15,8 @@ export interface EventSink {
   recordEvent(deviceId: string, type: string, data: string): Promise<unknown>;
 }
 
-export type EventAttachmentKind = "image" | "video";
-export type EventAttachmentVariant = "source-segment" | "annotated-frame" | "original-frame";
-export type EventAttachmentRole = "primary" | "supporting" | "source";
-
-export interface EventAttachmentInput {
-  assetId: string;
-  kind: EventAttachmentKind;
-  variant: EventAttachmentVariant;
-  role?: EventAttachmentRole;
+export interface EventAttachmentInput extends Pick<EventAttachment, "assetId" | "kind" | "variant"> {
+  role?: EventAttachment["role"];
   sortOrder?: number;
   metadata?: Record<string, unknown>;
 }

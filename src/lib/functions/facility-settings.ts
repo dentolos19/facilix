@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import { createDatabase, schema } from "#/lib/database";
 import { requireFacilityAccess } from "#/lib/functions/access";
 import { handleErrors } from "#/lib/functions/middleware";
-import { type FacilitySettings, normalizeFacilitySettings } from "#/lib/monitoring/logs";
+import { type FacilitySettings, normalizeFacilitySettings } from "#/lib/monitoring/event-types";
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 

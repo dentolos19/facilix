@@ -7,10 +7,10 @@ import { SensorReading, useLatestReading } from "#/components/sensor-reading";
 import { DeviceStatusBadge, severityStyle, StatusIcon } from "#/components/status-indicator";
 import { Button } from "#/components/ui/button";
 import { formatRelative } from "#/lib/format";
-import type { FacilityEventView } from "#/lib/functions/events";
 import { deviceProperties } from "#/lib/monitoring/device-properties";
 import type { DeviceStatus } from "#/lib/monitoring/device-status";
 import { isMonitored } from "#/lib/monitoring/health";
+import type { Incident } from "#/lib/monitoring/incidents";
 import type { PlacedItem } from "#/lib/placed-items";
 import { getSimulationStream } from "#/lib/simulation/cctv";
 
@@ -27,7 +27,7 @@ export function DeviceDetailsPanel({
   status,
 }: {
   device: PlacedItem;
-  events: FacilityEventView[];
+  events: Incident[];
   facilityId: string;
   onSelectEvent: (eventId: string) => void;
   status: DeviceStatus;

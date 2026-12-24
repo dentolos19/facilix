@@ -1,13 +1,6 @@
 /**
- * Log policy
- *
- * The platform records every observation as a *log*. Most logs are transient
- * and live only in the Observer DO for container diagnostics. A subset of
- * logs are important enough to become *events*: persisted to D1 and shown in
- * the facility's Events panel.
- *
- * Users can opt extra (non-important) log types into events per facility via
- * Facility Settings > Events.
+ * Which events people see. Every observation reaches the Observer's live feed and the `facility_events` table; the
+ * important ones always show in the Events panel, and a facility's settings can add the others.
  */
 
 import { formatLabel } from "#/lib/format";
@@ -32,7 +25,6 @@ export const LOG_TYPES: LogTypeDescriptor[] = [
     category: "monitoring",
     description: "Monitoring was turned on.",
     important: true,
-    highVolume: false,
   },
   {
     type: "monitoring:ready",
@@ -40,7 +32,6 @@ export const LOG_TYPES: LogTypeDescriptor[] = [
     category: "monitoring",
     description: "Every camera and sensor is being watched.",
     important: true,
-    highVolume: false,
   },
   {
     type: "monitoring:heartbeat",
@@ -56,7 +47,6 @@ export const LOG_TYPES: LogTypeDescriptor[] = [
     category: "monitoring",
     description: "Monitoring is finishing its work before it stops.",
     important: true,
-    highVolume: false,
   },
   {
     type: "monitoring:stopped",
@@ -64,7 +54,6 @@ export const LOG_TYPES: LogTypeDescriptor[] = [
     category: "monitoring",
     description: "Monitoring was turned off.",
     important: true,
-    highVolume: false,
   },
   {
     type: "cctv:anomaly",
@@ -72,7 +61,6 @@ export const LOG_TYPES: LogTypeDescriptor[] = [
     category: "cctv",
     description: "A camera saw something it should not see.",
     important: true,
-    highVolume: false,
   },
   {
     type: "cctv:segment:stored",
@@ -96,7 +84,6 @@ export const LOG_TYPES: LogTypeDescriptor[] = [
     category: "cctv",
     description: "A plugin found something that breaks one of its rules.",
     important: true,
-    highVolume: false,
   },
   {
     type: "sensor:reading",
@@ -112,7 +99,6 @@ export const LOG_TYPES: LogTypeDescriptor[] = [
     category: "sensor",
     description: "A sensor passed its threshold.",
     important: true,
-    highVolume: false,
   },
 ];
 

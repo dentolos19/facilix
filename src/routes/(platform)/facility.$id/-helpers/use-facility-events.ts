@@ -1,12 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import {
-  type FacilityEventRow,
-  type FacilityEventView,
-  getAllFacilityEvents,
-  getFacilityEvents,
-} from "#/lib/functions/events";
+import { type FacilityEventRow, getAllFacilityEvents, getFacilityEvents } from "#/lib/functions/events";
 import { getDeviceStatuses } from "#/lib/functions/facility";
 import type { DeviceStatus } from "#/lib/monitoring/device-status";
 import type { ObserverSocketMessage } from "#/lib/monitoring/types";
@@ -28,7 +23,7 @@ interface FacilityEventsOptions {
 /** The facility's events and device statuses, loaded again whenever the Observer reports an event. */
 export function useFacilityEvents(facilityId: string, { isEnabled, onAccessRemoved }: FacilityEventsOptions) {
   /** The events that the facility settings show. */
-  const [events, setEvents] = useState<FacilityEventView[]>([]);
+  const [events, setEvents] = useState<FacilityEventRow[]>([]);
   /** Every event, for the logs. */
   const [allEvents, setAllEvents] = useState<FacilityEventRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);

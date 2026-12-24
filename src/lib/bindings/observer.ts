@@ -103,26 +103,13 @@ export class Observer extends DurableObject<Env> {
     });
   }
 
-  async webSocketMessage(_ws: WebSocket, _message: string | ArrayBuffer): Promise<void> {
-    // Clients are read-only — we ignore incoming messages for now.
-    // Future: could support subscription filters here.
-  }
-
-  async webSocketClose(_ws: WebSocket, _code: number, _reason: string, _wasClean: boolean): Promise<void> {
-    // WebSocket cleanup is automatic — no manual bookkeeping needed.
-  }
-
-  async webSocketError(_ws: WebSocket, _error: unknown): Promise<void> {
-    // Errors are automatically handled — no-op.
-  }
-
   // ── RPC Methods ─────────────────────────────────────────────────────
 
   /**
    * Record a new event and broadcast it to all connected WebSocket clients.
    * This is the primary method for recording events.
    */
-  async recordEvent(deviceId: string, type: string, data: string): Promise<{ success: boolean }> {
+  async recordEvent(deviceId: string, type: string, data: string): Promise<void> {
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
 
@@ -145,8 +132,6 @@ export class Observer extends DurableObject<Env> {
 
     const clientCount = this.ctx.getWebSockets().length;
     log.debug("event_recorded", { id, type, deviceId, clientCount });
-
-    return { success: true };
   }
 
   /** Close every socket a user opened, after they lose access to the facility. */
@@ -187,22 +172,14 @@ export class Observer extends DurableObject<Env> {
 
   /** Broadcast a JSON message to every connected WebSocket client. */
   private broadcast(msg: ObserverSocketMessage): void {
-    const sockets = this.ctx.getWebSockets();
-    const payload = JSON.stringify(msg);
-    for (const ws of sockets) {
-      try {
-        ws.send(payload);
-      } catch {
-        // Client disconnected — ignore.
-      }
-    }
+    for (const ws of this.ctx.getWebSockets()) this.send(ws, msg);
   }
 
   /**
    * Clear ALL events from the Observer DO and broadcast an empty snapshot
    * to every connected WebSocket client so the UI updates immediately.
    */
-  async clearEvents(): Promise<{ success: boolean }> {
+  async clearEvents(): Promise<void> {
     const before = this.ctx.storage.sql.exec<{ cnt: number }>("SELECT COUNT(*) AS cnt FROM observations");
     const countBefore = before.one().cnt;
 
@@ -215,8 +192,6 @@ export class Observer extends DurableObject<Env> {
     this.broadcast({ type: "snapshot", events: [] });
 
     log.info("events_cleared", { deletedCount: countBefore });
-
-    return { success: true };
   }
 
   /**
@@ -226,7 +201,7 @@ export class Observer extends DurableObject<Env> {
    * all DO SQLite storage including any internal metadata and alarms.
    * After this call the DO will fully cease to exist on its next shutdown.
    */
-  async deleteAllStorage(): Promise<{ success: boolean }> {
+  async deleteAllStorage(): Promise<void> {
     const before = this.ctx.storage.sql.exec<{ cnt: number }>("SELECT COUNT(*) AS cnt FROM observations");
     const countBefore = before.one().cnt;
 
@@ -237,8 +212,6 @@ export class Observer extends DurableObject<Env> {
     for (const ws of this.ctx.getWebSockets()) ws.close(1000, "The facility was deleted.");
 
     log.info("observer_storage_deleted", { deletedEvents: countBefore });
-
-    return { success: true };
   }
 
   // ── Monitoring ───────────────────────────────────────────────────
@@ -350,15 +323,6 @@ export class Observer extends DurableObject<Env> {
     await this.reschedule();
   }
 
-  private async cleanupSchedule(remaining: number, now: number): Promise<void> {
-    if (remaining > 0) {
-      await this.ctx.storage.put(CLEANUP_KEY, now + CLEANUP_INTERVAL_MS);
-    } else {
-      await this.ctx.storage.delete(CLEANUP_KEY);
-      this.cleanupScheduled = false;
-    }
-  }
-
   private async cleanup(now: number): Promise<void> {
     const cutoff = new Date(now - RETENTION_MS).toISOString();
     const expired = this.ctx.storage.sql.exec<{ cnt: number }>(
@@ -370,7 +334,12 @@ export class Observer extends DurableObject<Env> {
     const remainingCount = this.ctx.storage.sql
       .exec<{ cnt: number }>("SELECT COUNT(*) AS cnt FROM observations")
       .one().cnt;
-    await this.cleanupSchedule(remainingCount, now);
+    if (remainingCount > 0) {
+      await this.ctx.storage.put(CLEANUP_KEY, now + CLEANUP_INTERVAL_MS);
+    } else {
+      await this.ctx.storage.delete(CLEANUP_KEY);
+      this.cleanupScheduled = false;
+    }
     log.info("observer_cleanup_completed", { expiredCount, remainingCount });
   }
 }

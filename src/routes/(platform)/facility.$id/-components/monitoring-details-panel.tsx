@@ -1,5 +1,5 @@
-import type { FacilityEventView } from "#/lib/functions/events";
 import type { DeviceStatus } from "#/lib/monitoring/device-status";
+import type { Incident } from "#/lib/monitoring/incidents";
 import type { MonitoringSelection } from "#/lib/monitoring/selection";
 import type { MonitoringStatus } from "#/lib/monitoring/types";
 import type { PlacedItem } from "#/lib/placed-items";
@@ -22,7 +22,7 @@ export function MonitoringDetailsPanel({
   onSelectEvent,
 }: {
   selection: MonitoringSelection;
-  events: FacilityEventView[];
+  events: Incident[];
   items: PlacedItem[];
   statuses: Record<string, DeviceStatus>;
   facilityId: string;

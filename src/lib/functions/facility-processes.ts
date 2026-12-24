@@ -1,12 +1,13 @@
 import { createServerFn } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
-import { and, desc, eq, inArray, lt } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, inArray, lt } from "drizzle-orm";
 
 import { createDatabase, idList, schema } from "#/lib/database";
+import type { FacilityProcess } from "#/lib/database/schema";
 import { requireAccessContext, requireFacilityAccess } from "#/lib/functions/access";
 import { handleErrors } from "#/lib/functions/middleware";
 import { cursorDate, rowLimit } from "#/lib/functions/query";
-import type { JsonObject } from "#/lib/json";
+import { isRecord, type JsonObject } from "#/lib/json";
 
 export const PROCESS_STATUSES = [
   "queued",
@@ -17,29 +18,11 @@ export const PROCESS_STATUSES = [
   "terminated",
   "complete",
   "unknown",
-] as const;
+] as const satisfies FacilityProcess["status"][];
 
-export type FacilityProcessStatus = (typeof PROCESS_STATUSES)[number];
+export type FacilityProcessStatus = FacilityProcess["status"];
 
-export interface FacilityProcessRow {
-  id: string;
-  facilityId: string;
-  facilityName: string;
-  deviceId: string;
-  deviceName: string;
-  segmentId: string;
-  kind: "segment";
-  name: string;
-  status: FacilityProcessStatus;
-  step: string | null;
-  attempt: number | null;
-  error: { name: string; message: string } | null;
-  output: JsonObject | null;
-  startedAt: Date | null;
-  completedAt: Date | null;
-  createdAt: Date;
-  updatedAt: Date;
-}
+export type FacilityProcessRow = FacilityProcess & { facilityName: string; deviceName: string };
 
 type ProcessQuery = {
   facilityId?: string;
@@ -48,9 +31,7 @@ type ProcessQuery = {
   before?: string;
 };
 
-function asOutput(value: unknown): JsonObject | null {
-  return value && typeof value === "object" && !Array.isArray(value) ? (value as JsonObject) : null;
-}
+const FINISHED_STATUSES = new Set<FacilityProcessStatus>(["complete", "errored", "terminated"]);
 
 function normalizeStatus(status: Awaited<ReturnType<WorkflowInstance["status"]>>["status"]): FacilityProcessStatus {
   if (status === "waitingForPause") return "waiting";
@@ -64,21 +45,20 @@ async function reconcileProcessStatuses(rows: FacilityProcessRow[]): Promise<Fac
   return Promise.all(
     rows.map(async (row) => {
       // A finished process never changes, so only the others cost a request to Cloudflare.
-      if (row.status === "complete" || row.status === "errored" || row.status === "terminated") return row;
+      if (FINISHED_STATUSES.has(row.status)) return row;
       try {
         const instance = await env.PROCESSOR.get(row.id);
         const live = await instance.status();
         const status = normalizeStatus(live.status);
-        const output = asOutput(live.output);
+        const output = isRecord(live.output) ? (live.output as JsonObject) : null;
         const error = live.error ?? null;
-        const isComplete = status === "complete" || status === "errored" || status === "terminated";
         const unchanged =
           row.status === status &&
           JSON.stringify(row.error) === JSON.stringify(error) &&
           JSON.stringify(row.output) === JSON.stringify(output);
 
         if (!unchanged) {
-          const completedAt = isComplete ? (row.completedAt ?? new Date()) : null;
+          const completedAt = FINISHED_STATUSES.has(status) ? (row.completedAt ?? new Date()) : null;
           await db
             .update(schema.facilityProcess)
             .set({ status, error, output, completedAt, updatedAt: new Date() })
@@ -106,23 +86,9 @@ async function queryProcesses(query: ProcessQuery, facilityIds?: string[]): Prom
 
   const rows = await db
     .select({
-      id: schema.facilityProcess.id,
-      facilityId: schema.facilityProcess.facilityId,
+      ...getTableColumns(schema.facilityProcess),
       facilityName: schema.facility.name,
-      deviceId: schema.facilityProcess.deviceId,
       deviceName: schema.facilityDevice.name,
-      segmentId: schema.facilityProcess.segmentId,
-      kind: schema.facilityProcess.kind,
-      name: schema.facilityProcess.name,
-      status: schema.facilityProcess.status,
-      step: schema.facilityProcess.step,
-      attempt: schema.facilityProcess.attempt,
-      error: schema.facilityProcess.error,
-      output: schema.facilityProcess.output,
-      startedAt: schema.facilityProcess.startedAt,
-      completedAt: schema.facilityProcess.completedAt,
-      createdAt: schema.facilityProcess.createdAt,
-      updatedAt: schema.facilityProcess.updatedAt,
     })
     .from(schema.facilityProcess)
     .innerJoin(schema.facility, eq(schema.facilityProcess.facilityId, schema.facility.id))
@@ -131,15 +97,7 @@ async function queryProcesses(query: ProcessQuery, facilityIds?: string[]): Prom
     .orderBy(desc(schema.facilityProcess.createdAt))
     .limit(rowLimit(query.limit, 100, 200));
 
-  return reconcileProcessStatuses(
-    rows.map((row) => ({
-      ...row,
-      kind: row.kind as "segment",
-      status: row.status as FacilityProcessStatus,
-      error: row.error ?? null,
-      output: row.output ?? null,
-    })),
-  );
+  return reconcileProcessStatuses(rows);
 }
 
 export const getFacilityProcesses = createServerFn({ method: "GET" })
@@ -156,7 +114,7 @@ export const getFacilityProcesses = createServerFn({ method: "GET" })
 
 export const getAccessibleFacilityProcesses = createServerFn({ method: "GET" })
   .middleware([handleErrors])
-  .validator((data?: Omit<ProcessQuery, "facilityId"> & { facilityId?: string }) => {
+  .validator((data?: ProcessQuery) => {
     if (data?.status && !PROCESS_STATUSES.includes(data.status)) throw new Error("Invalid process status");
     return data ?? {};
   })

@@ -7,46 +7,6 @@ import { requireFacilityAccess } from "#/lib/functions/access";
 import { handleErrors } from "#/lib/functions/middleware";
 import { HISTORY_MS, HISTORY_STEP_MS, type HistoryPoint } from "#/lib/monitoring/sensor-history";
 
-// ─── Types ─────────────────────────────────────────────────────────────────
-
-export interface SensorReadingRow {
-  id: string;
-  facilityId: string;
-  deviceId: string;
-  sensorType: string;
-  value: number;
-  unit: string;
-  status: string;
-  secondaryValue: number | null;
-  secondaryUnit: string | null;
-  batteryPct: number | null;
-  signalRssiDbm: number | null;
-  source: string;
-  timestamp: Date;
-  createdAt: Date;
-}
-
-function toRow(r: typeof schema.sensorReading.$inferSelect): SensorReadingRow {
-  return {
-    id: r.id,
-    facilityId: r.facilityId,
-    deviceId: r.deviceId,
-    sensorType: r.sensorType,
-    value: r.value,
-    unit: r.unit,
-    status: r.status,
-    secondaryValue: r.secondaryValue,
-    secondaryUnit: r.secondaryUnit,
-    batteryPct: r.batteryPct,
-    signalRssiDbm: r.signalRssiDbm,
-    source: r.source,
-    timestamp: r.timestamp,
-    createdAt: r.createdAt,
-  };
-}
-
-// ─── Server functions ──────────────────────────────────────────────────────
-
 /**
  * Get the latest sensor reading for a given device.
  * Returns null if no reading exists.
@@ -71,7 +31,7 @@ export const getLatestSensorReading = createServerFn({ method: "GET" })
       .orderBy(desc(schema.sensorReading.timestamp))
       .limit(1);
 
-    return reading ? toRow(reading) : null;
+    return reading ?? null;
   });
 
 /** The highest reading of each step in the last day, oldest first. Steps without a reading are left out. */

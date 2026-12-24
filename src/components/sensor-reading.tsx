@@ -4,8 +4,9 @@ import { useEffect, useState } from "react";
 import { DeviceStatusBadge } from "#/components/status-indicator";
 import { Button } from "#/components/ui/button";
 import { Skeleton } from "#/components/ui/skeleton";
+import type { SensorReading as SensorReadingRow } from "#/lib/database/schema";
 import { formatExact, formatMeasurement, formatRelativeInline } from "#/lib/format";
-import { getLatestSensorReading, type SensorReadingRow } from "#/lib/functions/sensors";
+import { getLatestSensorReading } from "#/lib/functions/sensors";
 import { isAboveThreshold } from "#/lib/monitoring/thresholds";
 import { cn } from "#/lib/utils";
 

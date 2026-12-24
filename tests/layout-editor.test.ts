@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import type { FacilityEventView } from "#/lib/functions/events";
 import type { RecordingRow, VideoFrameRow } from "#/lib/functions/recordings";
+import type { Incident } from "#/lib/monitoring/incidents";
 import { deselectRemoved, findEvent, selectItem } from "#/lib/monitoring/selection";
 import type { PlacedItem } from "#/lib/placed-items";
 import {
@@ -101,7 +101,7 @@ describe("map view", () => {
 });
 
 test("a selection follows a repeated event and drops a removed device", () => {
-  const event = { id: "new", occurrences: [{ id: "new" }, { id: "old" }] } as unknown as FacilityEventView;
+  const event = { id: "new", occurrences: [{ id: "new" }, { id: "old" }] } as unknown as Incident;
   expect(findEvent([event], "old")).toBe(event);
   expect(findEvent([event], "other")).toBeUndefined();
   expect(selectItem({ id: "z", type: "Zone" })).toEqual({ kind: "zone", zoneId: "z" });

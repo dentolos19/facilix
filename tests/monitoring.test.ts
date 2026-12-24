@@ -5,8 +5,9 @@ import { deviceProperties } from "#/lib/monitoring/device-properties";
 import { deriveDeviceStatus, type DeviceStatus } from "#/lib/monitoring/device-status";
 import { HOUR_MS, toEventSeries } from "#/lib/monitoring/event-buckets";
 import { eventDataRows } from "#/lib/monitoring/event-data";
+import { logTypeLabel } from "#/lib/monitoring/event-types";
 import { assessHealth, isMonitored } from "#/lib/monitoring/health";
-import { logTypeLabel } from "#/lib/monitoring/logs";
+import { groupIncidents } from "#/lib/monitoring/incidents";
 import { PROCESS_STEPS, processStepLabel, processStepState } from "#/lib/monitoring/process-steps";
 import { HISTORY_STEP_MS, withGaps } from "#/lib/monitoring/sensor-history";
 import { isAboveThreshold } from "#/lib/monitoring/thresholds";
@@ -139,6 +140,39 @@ describe("workflow steps", () => {
     expect(states("complete", null)).toEqual(Array(6).fill("complete"));
     expect(processStepLabel("detect-0")).toBe("Detect People, Vehicles, and Objects");
     expect(processStepLabel(null)).toBe("Waiting to Start");
+  });
+});
+
+describe("incidents", () => {
+  test("a sensor that keeps failing is one incident", () => {
+    const event = (id: string, minutes: number, type = "sensor:error", deviceId = "our-device") => ({
+      attachments: [],
+      createdAt: new Date(Date.UTC(2026, 0, 1, 12) - minutes * 60_000),
+      data: {},
+      deviceId,
+      deviceName: "Sensor",
+      deviceType: "Sensor",
+      facilityId: "ours",
+      id,
+      message: "m",
+      severity: "error" as const,
+      type,
+      updatedAt: new Date(0),
+    });
+    const incidents = groupIncidents([
+      event("a", 0),
+      event("b", 1),
+      event("c", 1, "sensor:error", "other"),
+      event("d", 2),
+      event("e", 2, "x"),
+      event("f", 13),
+    ]);
+    expect(incidents.map(({ deviceId, id, occurrences }) => [deviceId, id, occurrences.length])).toEqual([
+      ["our-device", "d", 3],
+      ["other", "c", 1],
+      ["our-device", "e", 1],
+      ["our-device", "f", 1],
+    ]);
   });
 });
 

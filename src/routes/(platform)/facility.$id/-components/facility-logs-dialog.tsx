@@ -13,7 +13,7 @@ import { ScrollArea } from "#/components/ui/scroll-area";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
 import type { FacilityEventRow } from "#/lib/functions/events";
 import { type FacilityProcessRow, getFacilityProcesses } from "#/lib/functions/facility-processes";
-import { logTypeLabel } from "#/lib/monitoring/logs";
+import { logTypeLabel } from "#/lib/monitoring/event-types";
 
 const DIALOG_TABS = [
   { id: "logs", label: "Logs" },

@@ -5,12 +5,12 @@ import { and, count, desc, eq, getTableColumns, gte, inArray, max, sql } from "d
 import { createDatabase, schema } from "#/lib/database";
 import { formatCount, formatMeasurement } from "#/lib/format";
 import { requireFacilityAccess } from "#/lib/functions/access";
-import { REPEATED_TYPES } from "#/lib/functions/events";
 import { handleErrors } from "#/lib/functions/middleware";
 import { HttpError } from "#/lib/http.server";
 import { type DeviceStatus, isReporting, loadDeviceStatuses } from "#/lib/monitoring/device-status";
 import { type EventBucket, HOUR_MS } from "#/lib/monitoring/event-buckets";
 import { assessHealth, type FacilityHealth, isMonitored } from "#/lib/monitoring/health";
+import { REPEATED_TYPES } from "#/lib/monitoring/incidents";
 import { loadMonitoringStatus } from "#/lib/monitoring/monitoring-status.server";
 
 // ─── Types ─────────────────────────────────────────────────────────────────
