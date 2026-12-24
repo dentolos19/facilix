@@ -1,33 +1,28 @@
 import { ScrollArea } from "#/components/ui/scroll-area";
 import { PLACEABLE_ITEMS } from "#/lib/placeable-items";
-import type { PlacedItem, PlacedItemType } from "#/lib/placed-items";
+import type { PlacedItemType } from "#/lib/placed-items";
+import { cn } from "#/lib/utils";
 
-import { DeviceRows } from "./device-list";
+import { PanelHeading } from "./details-panel";
 
-/** What can be added to the map in Edit mode, and what is already on it. */
-export function ComponentPalette({
-  items,
-  onAddItem,
-  onSelectItem,
-  selectedId,
-}: {
-  items: PlacedItem[];
-  onAddItem: (type: PlacedItemType) => void;
-  onSelectItem: (id: string) => void;
-  selectedId: string | null;
-}) {
+/** What can be added to the map in Edit mode. */
+export function ComponentPalette({ onAddItem }: { onAddItem: (type: PlacedItemType) => void }) {
   return (
     <ScrollArea className="h-full">
-      <section className="p-4">
-        <h2 className="font-heading text-sm font-medium">Add a Component</h2>
-        <p className="mt-0.5 text-xs text-muted-foreground">
-          <span className="pointer-coarse:hidden">Drag one onto the map, or select it to place it in the middle.</span>
-          <span className="hidden pointer-coarse:inline">Select one to place it in the middle of the map.</span>
-        </p>
-        <div className="mt-3 flex flex-col gap-1.5">
-          {PLACEABLE_ITEMS.map(({ color, description, icon: Icon, label }) => (
+      <div className="flex flex-col gap-4 p-4">
+        <div className="flex flex-col gap-1">
+          <PanelHeading as="h2">Components</PanelHeading>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            <span className="pointer-coarse:hidden">
+              Drag an item onto the map, or select it to place it in the middle.
+            </span>
+            <span className="hidden pointer-coarse:inline">Select an item to place it in the middle of the map.</span>
+          </p>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          {PLACEABLE_ITEMS.map(({ color, description, icon: Icon, label, tint }) => (
             <button
-              className="flex min-h-12 cursor-grab items-center gap-3 border px-3 py-2 text-left outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing"
+              className="flex cursor-grab items-center gap-3 px-3 py-2.5 text-left text-xs outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing"
               draggable
               key={label}
               onClick={() => onAddItem(label)}
@@ -37,21 +32,17 @@ export function ComponentPalette({
               }}
               type="button"
             >
-              <Icon className={`size-4 shrink-0 ${color}`} />
+              <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg", tint)}>
+                <Icon className={cn("size-4", color)} />
+              </span>
               <span>
-                <span className="block text-sm font-medium md:text-xs">{label}</span>
-                <span className="block text-xs text-muted-foreground">{description}</span>
+                <span className="block font-medium">{label}</span>
+                <span className="block text-muted-foreground">{description}</span>
               </span>
             </button>
           ))}
         </div>
-      </section>
-      {items.length > 0 ? (
-        <section className="border-t">
-          <h2 className="px-4 pt-4 pb-2 font-heading text-sm font-medium">On This Map</h2>
-          <DeviceRows devices={items} onSelect={onSelectItem} selectedId={selectedId} />
-        </section>
-      ) : null}
+      </div>
     </ScrollArea>
   );
 }

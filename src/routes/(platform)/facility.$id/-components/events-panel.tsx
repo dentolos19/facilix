@@ -1,22 +1,12 @@
-import { PaperclipIcon } from "lucide-react";
-import { useState } from "react";
-
-import { severityStyle, StatusIcon } from "#/components/status-indicator";
-import { Button } from "#/components/ui/button";
+import { SeverityLabel } from "#/components/status-indicator";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "#/components/ui/empty";
 import { ScrollArea } from "#/components/ui/scroll-area";
-import { ToggleGroup, ToggleGroupItem } from "#/components/ui/toggle-group";
-import { formatCount, formatRelative } from "#/lib/format";
-import type { LogSeverity } from "#/lib/monitoring/event-types";
+import { formatCount, formatExact } from "#/lib/format";
 import type { Incident } from "#/lib/monitoring/incidents";
 import { isDeviceSelected, isEventSelected, type MonitoringSelection } from "#/lib/monitoring/selection";
 import { cn } from "#/lib/utils";
 
-const FILTERS: { id: LogSeverity | "all"; label: string }[] = [
-  { id: "all", label: "All" },
-  { id: "error", label: "Critical" },
-  { id: "warn", label: "Warnings" },
-];
+import { PanelHeading } from "./details-panel";
 
 /** What happened in the facility, newest first. Selecting an event shows its evidence. */
 export function EventsPanel({
@@ -32,55 +22,22 @@ export function EventsPanel({
   onSelectEvent: (eventId: string) => void;
   onSelectDevice: (deviceId: string) => void;
 }) {
-  const [filter, setFilter] = useState<LogSeverity | "all">("all");
-  const visible = filter === "all" ? events : events.filter((event) => event.severity === filter);
-
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <ToggleGroup
-        aria-label="Filter events"
-        className="w-full shrink-0 border-b p-2"
-        onValueChange={(value) => value && setFilter(value as LogSeverity | "all")}
-        size="sm"
-        spacing={1}
-        type="single"
-        value={filter}
-      >
-        {FILTERS.map(({ id, label }) => {
-          const count = id === "all" ? events.length : events.filter((event) => event.severity === id).length;
-          return (
-            <ToggleGroupItem className="gap-1.5" key={id} value={id}>
-              {label}
-              <span className="text-muted-foreground tabular-nums">{count}</span>
-            </ToggleGroupItem>
-          );
-        })}
-      </ToggleGroup>
-
-      <ScrollArea className="min-h-0 flex-1">
-        {visible.length === 0 ? (
+    <ScrollArea className="h-full">
+      <div className="flex flex-col gap-2 p-4">
+        <PanelHeading as="h2">Global Events</PanelHeading>
+        {events.length === 0 ? (
           <Empty className="border-0 py-10">
             <EmptyHeader>
-              <EmptyTitle>
-                {isLoading ? "Loading Events…" : filter === "all" ? "No Events Yet" : "Nothing Here"}
-              </EmptyTitle>
+              <EmptyTitle>{isLoading ? "Loading Events…" : "No Events Yet"}</EmptyTitle>
               {isLoading ? null : (
-                <EmptyDescription>
-                  {filter === "all"
-                    ? "Alerts and changes appear here while monitoring is on."
-                    : `No ${filter === "error" ? "critical events" : "warnings"} in the latest events.`}
-                </EmptyDescription>
+                <EmptyDescription>Alerts and changes appear here while monitoring is on.</EmptyDescription>
               )}
             </EmptyHeader>
-            {filter === "all" ? null : (
-              <Button onClick={() => setFilter("all")} size="sm" variant="outline">
-                Show All Events
-              </Button>
-            )}
           </Empty>
         ) : (
-          <ul className="divide-y">
-            {visible.map((event) => (
+          <ul className="flex flex-col gap-1">
+            {events.map((event) => (
               <li key={event.id}>
                 <EventRow
                   event={event}
@@ -93,8 +50,8 @@ export function EventsPanel({
             ))}
           </ul>
         )}
-      </ScrollArea>
-    </div>
+      </div>
+    </ScrollArea>
   );
 }
 
@@ -111,44 +68,35 @@ function EventRow({
   onSelect: () => void;
   onSelectDevice: () => void;
 }) {
-  const style = severityStyle(event.severity);
   return (
     <button
       aria-pressed={isSelected}
       className={cn(
-        "relative flex w-full items-start gap-2.5 px-4 py-2.5 text-left outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-        isRelated && "bg-muted/60",
-        isSelected && "bg-accent",
+        "flex w-full flex-col gap-0.5 border-l-2 border-transparent px-2 py-1.5 text-left text-xs leading-relaxed outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
+        isRelated && "border-muted-foreground/50 bg-muted",
+        isSelected && "border-foreground bg-accent",
       )}
       onClick={onSelect}
       onDoubleClick={onSelectDevice}
       type="button"
     >
-      {isSelected ? <span className="absolute inset-y-0 left-0 w-0.5 bg-foreground" /> : null}
-      <StatusIcon className="mt-0.5" style={style} />
-      <span className="min-w-0 flex-1">
-        <span
-          className={cn("line-clamp-2 text-sm leading-snug md:text-xs md:leading-snug", {
-            "font-medium": event.severity !== "info",
-          })}
-        >
-          <span className="sr-only">{style.label}: </span>
-          {event.message}
-        </span>
-        <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-          <span>
-            {event.deviceName},{" "}
-            <time dateTime={new Date(event.lastSeen).toISOString()}>{formatRelative(event.lastSeen)}</time>
-          </span>
-          {event.occurrenceCount > 1 ? <span>{formatCount(event.occurrenceCount, "time")}</span> : null}
-          {event.attachments.length > 0 ? (
-            <span className="inline-flex items-center gap-1">
-              <PaperclipIcon aria-hidden className="size-3" />
-              {formatCount(event.attachments.length, "file")}
-            </span>
-          ) : null}
-        </span>
+      <span className="flex flex-wrap items-center gap-1.5">
+        <span className="font-medium">{event.deviceName}</span>
+        <SeverityLabel severity={event.severity} />
+        {event.occurrenceCount > 1 ? <EventCount>{formatCount(event.occurrenceCount, "time")}</EventCount> : null}
+        {event.attachments.length > 0 ? (
+          <EventCount>{formatCount(event.attachments.length, "attachment")}</EventCount>
+        ) : null}
       </span>
+      <span className="text-muted-foreground">{event.message}</span>
+      <time className="text-[11px] text-muted-foreground" dateTime={new Date(event.lastSeen).toISOString()}>
+        {event.occurrenceCount > 1 ? "Last seen " : null}
+        {formatExact(event.lastSeen)}
+      </time>
     </button>
   );
+}
+
+function EventCount({ children }: { children: string }) {
+  return <span className="bg-muted px-1 font-mono text-[11px] text-muted-foreground">{children}</span>;
 }

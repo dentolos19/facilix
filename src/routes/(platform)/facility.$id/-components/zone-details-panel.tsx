@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { ExternalLinkIcon } from "lucide-react";
 
 import { Button } from "#/components/ui/button";
 import { formatCount } from "#/lib/format";
@@ -23,12 +24,13 @@ export function ZoneDetailsPanel({
   return (
     <DetailsPanel
       action={
-        <Button asChild size="sm" variant="outline">
-          <Link params={{ id: zone.id }} to="/device/$id">
-            Open Zone
+        <Button asChild size="icon-sm" variant="ghost">
+          <Link aria-label={`Open ${zone.name || "Zone"}`} params={{ id: zone.id }} to="/device/$id">
+            <ExternalLinkIcon />
           </Link>
         </Button>
       }
+      heading="Zone Details"
       subtitle={`${getZoneType(zone.props.zoneType).label} zone with ${formatCount(devices.length, "device")}`}
       title={zone.name || "Zone"}
     >
@@ -38,12 +40,13 @@ export function ZoneDetailsPanel({
         </DetailsSection>
       ) : null}
       {devices.length > 0 ? (
-        <section>
-          <h3 className="px-4 pt-4 pb-1 font-heading text-xs font-medium">Devices</h3>
-          <DeviceRows devices={devices} onSelect={onSelectDevice} statuses={statuses} />
-        </section>
+        <DetailsSection isBare title="Devices">
+          <div className="border">
+            <DeviceRows devices={devices} onSelect={onSelectDevice} statuses={statuses} />
+          </div>
+        </DetailsSection>
       ) : (
-        <p className="p-4 text-xs text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           No devices here. In Edit mode, place a device inside this zone to assign it.
         </p>
       )}

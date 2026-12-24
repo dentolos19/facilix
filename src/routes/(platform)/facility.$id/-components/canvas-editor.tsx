@@ -23,10 +23,9 @@ import { DEFAULT_ICON_SHAPES, type IconShape, type PlacedItem, type PlacedItemTy
 import { cn } from "#/lib/utils";
 
 import { STROKE_COLORS } from "../-helpers/constants";
-import { DEVICE_NAME_WIDTH, visibleNames, ZONE_NAME_GAP } from "../-helpers/map-names";
 import type { CanvasEditorProps } from "../-helpers/types";
 import { useResizeObserver } from "../-helpers/use-resize-observer";
-import { type CanvasColors, darkenHex, getCanvasColors, hexToRgba, lightenHex } from "../-helpers/utils";
+import { type CanvasColors, darkenHex, getCanvasColors, hexToRgba, lightenHex, readableHex } from "../-helpers/utils";
 import { fitViewport, toMapPoint, type Viewport, zoomViewport } from "../-helpers/viewport";
 
 function normRect(r: { x1: number; y1: number; x2: number; y2: number }) {
@@ -117,6 +116,8 @@ const ZOOM_STEP = 1.3;
 const MIN_MARKER_SCALE = 0.75;
 const MAX_MARKER_SCALE = 1.2;
 const MARKER_RADIUS = 18;
+/** Below this zoom, markers fill a zone up to its edge, so the name moves out of the way and sits above it. */
+const MIN_INSIDE_NAME_SCALE = 0.7;
 
 const STATUS_GLYPH: Partial<Record<StatusTone, string>> = { critical: "×", neutral: "?", warning: "!" };
 
@@ -131,21 +132,12 @@ function markerScaleAt(scale: number): number {
   return Math.min(MAX_MARKER_SCALE, Math.max(MIN_MARKER_SCALE, scale));
 }
 
-/** How far below its marker's middle a name starts, clear of the rings around the marker. */
-function nameTop(hasRing: boolean, needsAttention: boolean): number {
-  return MARKER_RADIUS + (hasRing ? 14 : needsAttention ? 9 : 5);
-}
-
-function toneNeedsAttention(tone: StatusTone | null): tone is "critical" | "warning" {
-  return tone === "critical" || tone === "warning";
-}
-
 type Point = { x: number; y: number };
 
-function mapLabel(items: PlacedItem[], readOnly: boolean): string {
+function mapLabel(items: PlacedItem[]): string {
   const zones = items.filter((item) => item.type === "Zone").length;
   const summary = `Facility map with ${formatCount(items.length - zones, "device")} in ${formatCount(zones, "zone")}.`;
-  return `${summary} The ${readOnly ? "Devices" : "Components"} list has the same items for keyboards and screen readers.`;
+  return `${summary} The list after it has the same items for keyboards and screen readers.`;
 }
 
 /** The facility map. Shows where devices are and how they are doing, and lays them out in Edit mode. */
@@ -379,23 +371,6 @@ export function CanvasEditor({
     onMoveItems(new Map([...positions].map(([id, { x, y }]) => [id, { x: Math.round(x), y: Math.round(y) }])));
   };
 
-  const namedIds = visibleNames(
-    placedItems.filter((item) => item.type === "Zone"),
-    placedItems
-      .filter((item) => item.type !== "Zone")
-      .map((item) => {
-        const isSelected = item.id === selectedItemId || selectedItemIds.has(item.id);
-        const status = statuses?.[item.id];
-        const needsAttention = toneNeedsAttention(status ? deviceStatusStyle(status).tone : null);
-        return {
-          item,
-          priority: isSelected ? 2 : needsAttention ? 1 : 0,
-          top: nameTop(isSelected, needsAttention) * markerScaleAt(viewport.scale),
-        };
-      }),
-    viewport.scale,
-    MARKER_RADIUS * markerScaleAt(viewport.scale),
-  );
   const contextMenuItem = placedItems.find((item) => item.id === contextMenu?.itemId);
   // The menu acts on the item it was opened on, and on the whole selection when that item is part of it.
   const menuDeleteIds = contextMenuItem
@@ -406,7 +381,7 @@ export function CanvasEditor({
 
   return (
     <div
-      aria-label={mapLabel(placedItems, readOnly)}
+      aria-label={mapLabel(placedItems)}
       className="relative size-full touch-none overflow-hidden bg-background"
       onDragOver={(event) => {
         if (readOnly) return;
@@ -450,6 +425,7 @@ export function CanvasEditor({
             {placedItems.map((item) => {
               const shapeProps = {
                 colors,
+                isDark: resolvedTheme === "dark",
                 isMultiSelected: selectedItemIds.has(item.id),
                 isSelected: item.id === selectedItemId,
                 item,
@@ -470,7 +446,6 @@ export function CanvasEditor({
               ) : (
                 <DeviceShape
                   {...shapeProps}
-                  isNamed={namedIds.has(item.id)}
                   key={item.id}
                   onOpenDevice={onOpenDevice}
                   status={isMonitored(item.type) ? statuses?.[item.id] : undefined}
@@ -634,6 +609,7 @@ function ItemMenu({
 
 interface ShapeProps {
   colors: CanvasColors;
+  isDark: boolean;
   isMultiSelected: boolean;
   isSelected: boolean;
   item: PlacedItem;
@@ -695,18 +671,18 @@ function ZoneShape({
 }: ShapeProps & {
   onUpdateItem: CanvasEditorProps["onUpdateItem"];
 }) {
-  const { colors, isMultiSelected, isSelected, item, readOnly, scale } = props;
+  const { isDark, isMultiSelected, isSelected, item, readOnly, scale } = props;
   const areaRef = useRef<Konva.Rect>(null);
   const transformerRef = useRef<Konva.Transformer>(null);
   const color = itemColor(item);
   const isResizable = isSelected && !readOnly;
-  const labelSize = 12 / scale;
+  const labelSize = 11 / scale;
+  const isNameInside = scale >= MIN_INSIDE_NAME_SCALE;
 
   useLayoutEffect(() => {
     if (isResizable && areaRef.current) transformerRef.current?.nodes([areaRef.current]);
   }, [isResizable]);
 
-  // Only the area is resized, so the name above it does not count as part of the zone.
   const handleTransformEnd = () => {
     const area = areaRef.current;
     if (!area) return;
@@ -724,28 +700,27 @@ function ZoneShape({
     <>
       <Group {...shapeHandlers(props)}>
         <Rect
-          fill={hexToRgba(color, isSelected ? 0.18 : 0.08)}
+          cornerRadius={2 / scale}
+          fill={hexToRgba(color, isSelected ? 0.15 : 0.08)}
           height={item.height}
           ref={areaRef}
-          stroke={color}
+          stroke={isSelected ? lightenHex(color, 0.2) : darkenHex(color, 0.15)}
           strokeScaleEnabled={false}
           strokeWidth={isSelected || isMultiSelected ? 2 : 1}
           width={item.width}
         />
         <Text
           ellipsis
-          fill={colors.foreground}
-          fillAfterStrokeEnabled
+          fill={readableHex(color, isDark)}
           fontFamily={FONT}
           fontSize={labelSize}
           height={labelSize * 1.2}
           listening={false}
-          stroke={colors.background}
-          strokeWidth={3 / scale}
           text={item.name}
-          width={item.width}
+          width={Math.max(0, item.width - (isNameInside ? 16 / scale : 0))}
           wrap="none"
-          y={-labelSize * 1.2 - ZONE_NAME_GAP / scale}
+          x={isNameInside ? 8 / scale : 0}
+          y={isNameInside ? 6 / scale : -labelSize * 1.2}
         />
       </Group>
       {isResizable && (
@@ -767,25 +742,22 @@ function ZoneShape({
 }
 
 function DeviceShape({
-  isNamed,
   onOpenDevice,
   status,
   ...props
 }: ShapeProps & {
-  isNamed: boolean;
   onOpenDevice?: (id: string) => void;
   status?: string;
 }) {
   const { colors, isMultiSelected, isSelected, item, scale } = props;
   const color = itemColor(item);
   const tone = status ? deviceStatusStyle(status).tone : null;
-  const needsAttention = toneNeedsAttention(tone);
   // While monitoring is off, every device would carry the same mark, and the header already says so.
   const glyph = tone && status !== "unmonitored" && STATUS_GLYPH[tone];
   const markerScale = markerScaleAt(scale);
-  const labelSize = 11 / markerScale;
   const iconShape = String(item.props.iconShape ?? DEFAULT_ICON_SHAPES[item.type]);
-  const hasRing = isSelected || isMultiSelected;
+  const isMarked = isSelected || isMultiSelected;
+  const radius = MARKER_RADIUS + (isMarked ? 4 : 0);
 
   return (
     <Group
@@ -794,14 +766,11 @@ function DeviceShape({
       scaleX={markerScale / scale}
       scaleY={markerScale / scale}
     >
-      {hasRing && (
-        <Circle radius={MARKER_RADIUS + (needsAttention ? 9 : 5)} stroke={colors.foreground} strokeWidth={2} />
-      )}
-      {needsAttention && <Circle radius={MARKER_RADIUS + 4} stroke={colors[tone]} strokeWidth={3} />}
+      {isMarked && <Circle dash={[3, 3]} listening={false} radius={radius + 4} stroke={color} strokeWidth={1.5} />}
       <Circle
-        fill={isSelected ? lightenHex(color, 0.1) : color}
+        fill={isSelected ? lightenHex(color, 0.2) : color}
         hitStrokeWidth={16}
-        radius={MARKER_RADIUS}
+        radius={radius}
         stroke={darkenHex(color, 0.15)}
         strokeWidth={1}
       />
@@ -823,26 +792,6 @@ function DeviceShape({
             y={-7}
           />
         </Group>
-      )}
-      {isNamed && (
-        <Text
-          align="center"
-          ellipsis
-          fill={colors.foreground}
-          fillAfterStrokeEnabled
-          fontFamily={FONT}
-          fontSize={labelSize}
-          fontStyle={needsAttention ? "600" : "normal"}
-          height={labelSize * 1.2}
-          listening={false}
-          stroke={colors.background}
-          strokeWidth={3}
-          text={item.name}
-          width={DEVICE_NAME_WIDTH}
-          wrap="none"
-          x={-DEVICE_NAME_WIDTH / 2}
-          y={nameTop(hasRing, needsAttention)}
-        />
       )}
     </Group>
   );

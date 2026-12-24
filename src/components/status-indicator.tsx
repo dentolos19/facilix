@@ -51,6 +51,14 @@ const TONE_BADGE: Record<StatusTone, string> = {
   warning: "border-warning/30 bg-warning/10",
 };
 
+const TONE_TINT: Record<StatusTone, string> = {
+  critical: "bg-destructive/10",
+  info: "bg-info/10",
+  neutral: "bg-muted/50",
+  ok: "bg-ok/10",
+  warning: "bg-warning/10",
+};
+
 /** The CSS color of a tone, for charts, maps, and other drawings. */
 export const TONE_COLOR: Record<StatusTone, string> = {
   critical: "var(--destructive)",
@@ -154,6 +162,14 @@ export function DeviceStatusBadge({ status, className }: { status: string; class
   return <StatusBadge className={className} style={deviceStatusStyle(status)} />;
 }
 
-export function SeverityBadge({ severity, className }: { severity: string; className?: string }) {
-  return <StatusBadge className={className} style={severityStyle(severity)} />;
+/** A severity as a small word in its color, for feeds where an icon on every row would be too much. */
+export function SeverityLabel({ severity }: { severity: string }) {
+  const { label, tone } = severityStyle(severity);
+  return (
+    <span
+      className={cn("px-1 py-0.5 text-[11px] leading-none font-medium uppercase", TONE_TINT[tone], TONE_TEXT[tone])}
+    >
+      {label}
+    </span>
+  );
 }

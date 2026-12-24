@@ -68,7 +68,8 @@ export function DeviceList({
   items: PlacedItem[];
   onSelect: (id: string) => void;
   selectedId: string | null;
-  statuses: Record<string, string>;
+  /** Left out in Edit mode, where nothing is monitored. */
+  statuses?: Record<string, string>;
 }) {
   const zones = items.filter((item) => item.type === "Zone");
   const devices = items.filter((item) => item.type !== "Zone");

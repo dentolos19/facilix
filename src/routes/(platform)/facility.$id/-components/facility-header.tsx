@@ -12,6 +12,7 @@ import {
   CopyIcon,
   DownloadIcon,
   EllipsisVerticalIcon,
+  EyeIcon,
   ImagePlusIcon,
   type LucideIcon,
   MapIcon,
@@ -20,9 +21,9 @@ import {
   PlayIcon,
   Redo2Icon,
   SaveIcon,
-  ScrollTextIcon,
   SettingsIcon,
   SquareIcon,
+  TerminalIcon,
   Trash2Icon,
   Undo2Icon,
 } from "lucide-react";
@@ -40,7 +41,6 @@ import {
   MenubarTrigger,
 } from "#/components/ui/menubar";
 import { Spinner } from "#/components/ui/spinner";
-import { ToggleGroup, ToggleGroupItem } from "#/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip";
 import type { MonitoringStatus } from "#/lib/monitoring/types";
 import type { LayerMove } from "#/lib/placed-items";
@@ -81,52 +81,93 @@ interface FacilityHeaderProps {
   view: "2d" | "3d";
 }
 
-/** Says which facility this is and how it is monitored, and holds every action on it. */
+/** Says which facility this is, and holds every action on it. */
 export function FacilityHeader(props: FacilityHeaderProps) {
-  const { editMode, isMobile, monitoringStatus, name } = props;
-  const isEditing = editMode === "edit";
+  return props.isMobile ? <PhoneHeader {...props} /> : <MenuBar {...props} />;
+}
 
+/** One slim bar of menus and icons, which leaves the screen to the map. */
+function MenuBar(props: FacilityHeaderProps) {
+  const { editMode, isDirty, isSaving, monitoringStatus, name } = props;
+  const isEditing = editMode === "edit";
   return (
-    <header className="flex h-14 shrink-0 items-center gap-2 border-b px-2 sm:gap-3 sm:px-3">
+    <header className="flex h-8 shrink-0 items-center gap-2 border-b px-1 pointer-coarse:h-12">
+      <Menubar className="h-auto border-0 p-0 pointer-coarse:h-auto">
+        <MenubarMenu>
+          <MenubarTrigger>File</MenubarTrigger>
+          <MenubarContent>
+            <FileItems {...props} />
+            <MenubarSeparator />
+            <MenubarItem asChild>
+              <Link to="/dashboard">
+                <ArrowLeftIcon />
+                Back to Dashboard
+              </Link>
+            </MenubarItem>
+          </MenubarContent>
+        </MenubarMenu>
+        {isEditing ? (
+          <MenubarMenu>
+            <MenubarTrigger>Edit</MenubarTrigger>
+            <MenubarContent className="min-w-52">
+              <EditItems {...props} />
+            </MenubarContent>
+          </MenubarMenu>
+        ) : null}
+      </Menubar>
+      <h1 className="min-w-0 truncate text-xs text-muted-foreground">{name}</h1>
+      {isEditing ? (
+        <span className="sr-only" role="status">
+          {saveState(isDirty, isSaving)}
+        </span>
+      ) : monitoringStatus === "stopped" ? null : (
+        <StatusBadge style={MONITORING_STATUS[monitoringStatus]} />
+      )}
+      <div className="ml-auto flex items-center gap-0.5">
+        {isEditing ? <EditActions {...props} /> : <MonitoringActions {...props} />}
+      </div>
+    </header>
+  );
+}
+
+function PhoneHeader(props: FacilityHeaderProps) {
+  const { editMode, isDirty, isSaving, monitoringStatus, name, onToggleEdit } = props;
+  const isEditing = editMode === "edit";
+  return (
+    <header className="flex h-14 shrink-0 items-center gap-2 border-b px-2">
       <Button asChild size="icon" variant="ghost">
         <Link aria-label="Back to facilities" to="/dashboard">
           <ArrowLeftIcon />
         </Link>
       </Button>
-      <div className="flex min-w-0 flex-1 flex-col items-start gap-1 md:flex-row md:items-center md:gap-2.5">
-        <h1 className="max-w-full truncate font-heading text-sm leading-none font-semibold md:text-base">{name}</h1>
-        {isEditing ? <SaveState {...props} /> : <StatusBadge style={MONITORING_STATUS[monitoringStatus]} />}
+      <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
+        <h1 className="max-w-full truncate font-heading text-sm leading-none font-semibold">{name}</h1>
+        {isEditing ? (
+          <span className="text-xs leading-none text-muted-foreground" role="status">
+            Editing, {saveState(isDirty, isSaving).toLowerCase()}
+          </span>
+        ) : (
+          <StatusBadge style={MONITORING_STATUS[monitoringStatus]} />
+        )}
       </div>
-      {isMobile ? (
-        <>
-          {isEditing ? (
-            <Button onClick={props.onToggleEdit}>
-              <CheckIcon data-icon="inline-start" />
-              Done
-            </Button>
-          ) : (
-            <MonitoringButton {...props} />
-          )}
-          <MoreMenu {...props} />
-        </>
-      ) : isEditing ? (
-        <EditActions {...props} />
+      {isEditing ? (
+        <Button onClick={onToggleEdit}>
+          <CheckIcon data-icon="inline-start" />
+          Done
+        </Button>
       ) : (
-        <MonitoringActions {...props} />
+        <PhoneMonitoringButton {...props} />
       )}
+      <MoreMenu {...props} />
     </header>
   );
 }
 
-function SaveState({ isDirty, isSaving }: FacilityHeaderProps) {
-  return (
-    <span className="text-xs leading-none text-muted-foreground" role="status">
-      Editing, {isSaving ? "saving…" : isDirty ? "not saved yet" : "all changes saved"}
-    </span>
-  );
+function saveState(isDirty: boolean, isSaving: boolean): string {
+  return isSaving ? "Saving…" : isDirty ? "Not saved yet" : "All changes saved";
 }
 
-function MonitoringButton({ isMonitoringBusy, monitoringStatus, onToggleMonitoring }: FacilityHeaderProps) {
+function PhoneMonitoringButton({ isMonitoringBusy, monitoringStatus, onToggleMonitoring }: FacilityHeaderProps) {
   const isRunning = monitoringStatus === "running";
   return (
     <Button
@@ -143,87 +184,60 @@ function MonitoringButton({ isMonitoringBusy, monitoringStatus, onToggleMonitori
       )}
       <span>
         {monitoringStatus === "stopping" || isRunning ? "Stop" : "Start"}
-        <span className="max-lg:sr-only"> Monitoring</span>
+        <span className="sr-only"> Monitoring</span>
       </span>
     </Button>
   );
 }
 
 function MonitoringActions(props: FacilityHeaderProps) {
-  const { chat, facilityId, onChangeView, onOpenLogs, onOpenSettings, onToggleEdit, view } = props;
+  const { chat, facilityId, isMonitoringBusy, monitoringStatus, onChangeView, onToggleMonitoring, view } = props;
+  const isRunning = monitoringStatus === "running";
   return (
-    <div className="flex items-center gap-1.5">
-      <ToggleGroup
-        aria-label="Map view"
-        onValueChange={(value) => value && onChangeView(value as "2d" | "3d")}
-        spacing={0}
-        type="single"
-        value={view}
-        variant="outline"
-      >
-        <ToggleGroupItem value="2d">2D</ToggleGroupItem>
-        <ToggleGroupItem value="3d">3D</ToggleGroupItem>
-      </ToggleGroup>
-      <MonitoringButton {...props} />
-      <LabeledButton icon={PencilIcon} label="Edit Layout" onClick={onToggleEdit} />
+    <>
+      <IconButton
+        disabled={isMonitoringBusy}
+        icon={isRunning ? SquareIcon : PlayIcon}
+        isBusy={isMonitoringBusy}
+        label={isRunning || monitoringStatus === "stopping" ? "Stop Monitoring" : "Start Monitoring"}
+        onClick={onToggleMonitoring}
+      />
       <Tooltip>
         <TooltipTrigger asChild>
-          <Button asChild variant="outline">
-            <Link params={{ id: facilityId }} to="/manage/$id">
-              <BarChart3Icon data-icon="inline-start" />
-              <span className="max-lg:sr-only">Manage</span>
+          <Button asChild size="icon-sm" variant="ghost">
+            <Link aria-label="Manage" params={{ id: facilityId }} to="/manage/$id">
+              <BarChart3Icon />
             </Link>
           </Button>
         </TooltipTrigger>
         <TooltipContent>Manage</TooltipContent>
       </Tooltip>
+      <IconButton
+        icon={BoxIcon}
+        isPressed={view === "3d"}
+        label={view === "3d" ? "Show in 2D" : "Show in 3D"}
+        onClick={() => onChangeView(view === "3d" ? "2d" : "3d")}
+      />
       {chat}
-      <IconButton icon={ScrollTextIcon} label="Logs and Workflows" onClick={onOpenLogs} />
-      <Menubar className="h-auto border-0 p-0 pointer-coarse:h-auto">
-        <MenubarMenu>
-          <MenubarTrigger aria-label="File" className="h-8 px-2.5">
-            File
-          </MenubarTrigger>
-          <MenubarContent align="end">
-            <FileItems {...props} />
-          </MenubarContent>
-        </MenubarMenu>
-      </Menubar>
-      <IconButton icon={SettingsIcon} label="Settings" onClick={onOpenSettings} />
-    </div>
+      <IconButton icon={PencilIcon} label="Edit Layout" onClick={props.onToggleEdit} />
+      <IconButton icon={TerminalIcon} label="Logs and Workflows" onClick={props.onOpenLogs} />
+      <IconButton icon={SettingsIcon} label="Settings" onClick={props.onOpenSettings} />
+    </>
   );
 }
 
-function EditActions(props: FacilityHeaderProps) {
-  const { canRedo, canUndo, isSaving, onOpenSettings, onRedo, onSave, onToggleEdit, onUndo } = props;
+function EditActions({ isDirty, isSaving, onOpenSettings, onSave, onToggleEdit }: FacilityHeaderProps) {
   return (
-    <div className="flex items-center gap-1.5">
-      <Menubar className="h-auto border-0 p-0 pointer-coarse:h-auto">
-        <MenubarMenu>
-          <MenubarTrigger className="h-8 px-2.5">File</MenubarTrigger>
-          <MenubarContent>
-            <FileItems {...props} />
-          </MenubarContent>
-        </MenubarMenu>
-        <MenubarMenu>
-          <MenubarTrigger className="h-8 px-2.5">Edit</MenubarTrigger>
-          <MenubarContent className="min-w-52">
-            <EditItems {...props} />
-          </MenubarContent>
-        </MenubarMenu>
-      </Menubar>
-      <IconButton disabled={!canUndo} icon={Undo2Icon} label="Undo" onClick={onUndo} />
-      <IconButton disabled={!canRedo} icon={Redo2Icon} label="Redo" onClick={onRedo} />
+    <>
+      <span className="relative">
+        <IconButton disabled={isSaving} icon={SaveIcon} isBusy={isSaving} label="Save" onClick={onSave} />
+        {isDirty && !isSaving ? (
+          <span className="pointer-events-none absolute top-0.5 right-0.5 size-2 rounded-full bg-warning" />
+        ) : null}
+      </span>
+      <IconButton icon={EyeIcon} label="Done Editing" onClick={onToggleEdit} />
       <IconButton icon={SettingsIcon} label="Settings" onClick={onOpenSettings} />
-      <Button disabled={isSaving} onClick={onSave} variant="outline">
-        <SaveIcon data-icon="inline-start" />
-        Save
-      </Button>
-      <Button onClick={onToggleEdit}>
-        <CheckIcon data-icon="inline-start" />
-        Done
-      </Button>
-    </div>
+    </>
   );
 }
 
@@ -264,7 +278,7 @@ function MoreMenu(props: FacilityHeaderProps) {
                 Chat
               </MenubarItem>
               <MenubarItem onSelect={onOpenLogs}>
-                <ScrollTextIcon />
+                <TerminalIcon />
                 Logs and Workflows
               </MenubarItem>
             </>
@@ -367,34 +381,32 @@ function EditItems({
   );
 }
 
-interface ActionButtonProps {
+function IconButton({
+  disabled,
+  icon: Icon,
+  isBusy,
+  isPressed,
+  label,
+  onClick,
+}: {
   disabled?: boolean;
   icon: LucideIcon;
+  isBusy?: boolean;
+  isPressed?: boolean;
   label: string;
   onClick: () => void;
-}
-
-function IconButton({ disabled, icon: Icon, label, onClick }: ActionButtonProps) {
+}) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Button aria-label={label} disabled={disabled} onClick={onClick} size="icon" variant="ghost">
-          <Icon />
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
-  );
-}
-
-/** Shows its label where there is room, and always has it as a name and a tooltip. */
-function LabeledButton({ icon: Icon, label, onClick }: Omit<ActionButtonProps, "disabled">) {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button onClick={onClick} variant="outline">
-          <Icon data-icon="inline-start" />
-          <span className="max-lg:sr-only">{label}</span>
+        <Button
+          aria-label={label}
+          disabled={disabled}
+          onClick={onClick}
+          size="icon-sm"
+          variant={isPressed ? "secondary" : "ghost"}
+        >
+          {isBusy ? <Spinner aria-hidden /> : <Icon />}
         </Button>
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>

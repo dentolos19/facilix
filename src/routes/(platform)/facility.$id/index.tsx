@@ -112,10 +112,6 @@ const EDIT_PANES = [
   { id: "map", label: "Map" },
   { id: "details", label: "Properties" },
 ] as const satisfies { id: Pane; label: string }[];
-const SIDE_TABS = [
-  { id: "events", label: "Events" },
-  { id: "devices", label: "Devices" },
-] as const;
 
 function Page() {
   const { id } = Route.useParams();
@@ -164,7 +160,6 @@ function FacilityPage({ facilityId }: { facilityId: string }) {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [hovered, setHovered] = useState<{ id: string; x: number; y: number } | null>(null);
   const [pane, setPane] = useState<Pane>("events");
-  const [sideTab, setSideTab] = useState<(typeof SIDE_TABS)[number]["id"]>("events");
 
   const [openDialog, setOpenDialog] = useState<"chat" | "edit" | "import" | "logs" | "settings" | null>(null);
   const [isChatOpen, setIsChatOpen] = useState(false);
@@ -627,6 +622,21 @@ function FacilityPage({ facilityId }: { facilityId: string }) {
           statuses={isEditing ? undefined : statuses}
         />
       )}
+      {items.length > 0 && !(isMobile && !isEditing) ? (
+        // The drawing cannot be reached with a keyboard, so its items open as a list over it once one has the focus.
+        <div className="absolute top-3 left-3 z-30">
+          <div className="sr-only focus-within:not-sr-only">
+            <div className="max-h-80 w-72 overflow-y-auto border bg-popover shadow-md">
+              <DeviceList
+                items={items}
+                onSelect={openItem}
+                selectedId={selectedId}
+                statuses={isEditing ? undefined : statuses}
+              />
+            </div>
+          </div>
+        </div>
+      ) : null}
       {isImporting ? (
         <div
           className="absolute inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-background/90 text-sm text-muted-foreground"
@@ -664,12 +674,7 @@ function FacilityPage({ facilityId }: { facilityId: string }) {
     </ScrollArea>
   );
   const palette = (
-    <ComponentPalette
-      items={items}
-      onAddItem={(type) => addItem(type, canvasRef.current?.getCenter() ?? { x: 0, y: 0 })}
-      onSelectItem={openItem}
-      selectedId={selectedId}
-    />
+    <ComponentPalette onAddItem={(type) => addItem(type, canvasRef.current?.getCenter() ?? { x: 0, y: 0 })} />
   );
   const details = isEditing ? (
     <PropertiesPanel
@@ -684,8 +689,6 @@ function FacilityPage({ facilityId }: { facilityId: string }) {
       events={incidents}
       facilityId={facilityId}
       items={items}
-      monitoringStatus={monitoring.status}
-      name={name}
       onSelectDevice={openItem}
       onSelectEvent={selectEvent}
       selection={shownSelection}
@@ -732,7 +735,7 @@ function FacilityPage({ facilityId }: { facilityId: string }) {
             <Tooltip>
               <TooltipTrigger asChild>
                 <PopoverTrigger asChild>
-                  <Button aria-label="Chat" size="icon" variant="ghost">
+                  <Button aria-label="Chat" size="icon-sm" variant="ghost">
                     <MessageCircleIcon />
                   </Button>
                 </PopoverTrigger>
@@ -807,21 +810,14 @@ function FacilityPage({ facilityId }: { facilityId: string }) {
       ) : (
         <ResizablePanelGroup className="min-h-0 flex-1" orientation="horizontal">
           <ResizablePanel defaultSize="22%" minSize={220}>
-            {isEditing ? (
-              palette
-            ) : (
-              <div className="flex h-full flex-col">
-                <PlatformTabs activeTab={sideTab} label="Events and devices" onChange={setSideTab} tabs={SIDE_TABS} />
-                <div className="min-h-0 flex-1">{sideTab === "events" ? eventList : deviceList}</div>
-              </div>
-            )}
+            {isEditing ? palette : eventList}
           </ResizablePanel>
-          <ResizableHandle withHandle />
-          <ResizablePanel defaultSize="54%" minSize={280}>
+          <ResizableHandle className="w-1.5" withHandle />
+          <ResizablePanel defaultSize="56%" minSize={280}>
             {map}
           </ResizablePanel>
-          <ResizableHandle withHandle />
-          <ResizablePanel defaultSize="24%" minSize={240}>
+          <ResizableHandle className="w-1.5" withHandle />
+          <ResizablePanel defaultSize="22%" minSize={240}>
             {details}
           </ResizablePanel>
         </ResizablePanelGroup>

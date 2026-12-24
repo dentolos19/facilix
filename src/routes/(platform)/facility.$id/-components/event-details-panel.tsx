@@ -1,9 +1,9 @@
-import { AlertTriangleIcon, Maximize2Icon, VideoIcon, ZoomInIcon, ZoomOutIcon } from "lucide-react";
+import { AlertTriangleIcon, CrosshairIcon, Maximize2Icon, VideoIcon, ZoomInIcon, ZoomOutIcon } from "lucide-react";
 import { type CSSProperties, useMemo, useState } from "react";
 
 import { DetailList, type DetailRow } from "#/components/detail-list";
 import { type DetectionBox, EvidenceImage } from "#/components/evidence-image";
-import { SeverityBadge, severityStyle, StatusIcon } from "#/components/status-indicator";
+import { SeverityLabel, severityStyle, StatusIcon } from "#/components/status-indicator";
 import { Button } from "#/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "#/components/ui/dialog";
 import { getDetectionRect } from "#/lib/detections";
@@ -118,12 +118,18 @@ export function EventDetailsPanel({
       <DetailsPanel
         action={
           event.deviceId ? (
-            <Button onClick={() => onSelectDevice(event.deviceId!)} size="sm" variant="outline">
-              Show {event.deviceType === "CCTV" ? "Camera" : "Device"}
+            <Button
+              aria-label={`Show ${event.deviceName}`}
+              onClick={() => onSelectDevice(event.deviceId!)}
+              size="icon-sm"
+              variant="ghost"
+            >
+              <CrosshairIcon />
             </Button>
           ) : null
         }
-        badge={<SeverityBadge severity={event.severity} />}
+        badge={<SeverityLabel severity={event.severity} />}
+        heading="Event Details"
         subtitle={
           <>
             {event.deviceName}, {formatRelativeInline(event.lastSeen)}
@@ -133,7 +139,7 @@ export function EventDetailsPanel({
         title={event.message}
       >
         {event.attachments.length > 0 ? (
-          <DetailsSection title="Evidence">
+          <DetailsSection isBare title="Evidence">
             <EventAttachmentViewer
               attachments={event.attachments}
               failedIds={failedIds}
@@ -142,7 +148,7 @@ export function EventDetailsPanel({
               onSelectAttachment={setSelectedId}
               selectedAttachment={selected}
             />
-            {hint ? <p className="mt-2 text-xs text-muted-foreground">{hint}</p> : null}
+            {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
           </DetailsSection>
         ) : null}
 
@@ -214,7 +220,7 @@ export function EventDetailsPanel({
         ) : null}
 
         {Object.keys(technicalData).length > 0 ? (
-          <details className="px-4 py-2 text-xs">
+          <details className="border px-3 py-1 text-xs">
             <summary className="flex min-h-9 cursor-pointer items-center text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11">
               Show Raw Data
             </summary>

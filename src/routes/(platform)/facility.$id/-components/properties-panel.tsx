@@ -16,6 +16,7 @@ import { ZONE_TYPES } from "#/lib/zone-types";
 
 import { ICON_SHAPE_OPTIONS } from "../-helpers/constants";
 import type { PropertiesPanelProps } from "../-helpers/types";
+import { PanelHeading } from "./details-panel";
 import { PluginSettings } from "./plugin-settings";
 import { NumberField, SelectField, TextAreaField, TextField } from "./property-fields";
 
@@ -92,8 +93,8 @@ export function PropertiesPanel({
       <div className="flex flex-col gap-2 p-4" key={item.id}>
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <h2 className="truncate font-heading text-sm font-medium">{item.name || item.type}</h2>
-            <p className="text-xs text-muted-foreground">{describeItem(item, placedItems)}</p>
+            <PanelHeading as="h2">Properties</PanelHeading>
+            <p className="mt-1 truncate text-xs text-muted-foreground">{describeItem(item, placedItems)}</p>
           </div>
           <Button
             aria-label={`Delete ${item.name || item.type}`}

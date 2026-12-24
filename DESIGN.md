@@ -20,8 +20,9 @@ Facilix should read as a professional facility monitoring console: dense, neutra
 
 ## Layout
 
-- The facility page at `facility.$id` puts resizable panels around the map: events and devices on the left, and what is selected on the right, or a summary of the facility while nothing is. In Edit mode, the same places hold the palette and the properties. On a phone, each becomes a tab, because a map between two panels leaves room for none of them.
-- The map opens with the whole layout in view. Names give way when they would cover each other, starting with devices that have nothing to report.
+- The facility page at `facility.$id` leaves the screen to the map: one slim bar holds the menus and icon buttons, and resizable panels hold the event feed on the left and what is selected on the right. In Edit mode, the same places hold the palette and the properties. On a phone, each becomes a tab, because a map between two panels leaves room for none of them.
+- Name each part of these panels with `PanelHeading`, and put its content in a thin box through `DetailsSection`.
+- The map opens with the whole layout in view. A zone carries its name inside, or above it when zoomed far out, in the nearest shade of its color that can be read, and a device is named in the card beside the pointer. The map's items are also in a list that opens over it for keyboards and screen readers.
 - Pages about one facility or one device use `DetailShell`, which holds the way back, the title, the status, and the tabs. On a phone, the status moves under the title.
 - Every page ends with a slim notice that the app is a concept, not for use in real situations. [`src/components/concept-notice.tsx`](src/components/concept-notice.tsx) stays fixed at the bottom of the screen, so anything pinned there or sized to the screen subtracts `--concept-notice-height`. Dialogs and sheets end above it, so it is never covered.
 

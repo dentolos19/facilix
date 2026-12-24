@@ -1,23 +1,19 @@
 import type { DeviceStatus } from "#/lib/monitoring/device-status";
 import type { Incident } from "#/lib/monitoring/incidents";
 import type { MonitoringSelection } from "#/lib/monitoring/selection";
-import type { MonitoringStatus } from "#/lib/monitoring/types";
 import type { PlacedItem } from "#/lib/placed-items";
 
 import { DeviceDetailsPanel } from "./device-details-panel";
 import { EventDetailsPanel } from "./event-details-panel";
-import { FacilityOverviewPanel } from "./facility-overview-panel";
 import { ZoneDetailsPanel } from "./zone-details-panel";
 
-/** The event, device, or zone that is selected, or the whole facility when nothing is. */
+/** The event, device, or zone that is selected. */
 export function MonitoringDetailsPanel({
   selection,
   events,
   items,
   statuses,
   facilityId,
-  monitoringStatus,
-  name,
   onSelectDevice,
   onSelectEvent,
 }: {
@@ -26,8 +22,6 @@ export function MonitoringDetailsPanel({
   items: PlacedItem[];
   statuses: Record<string, DeviceStatus>;
   facilityId: string;
-  monitoringStatus: MonitoringStatus;
-  name: string;
   onSelectDevice: (deviceId: string) => void;
   onSelectEvent: (eventId: string) => void;
 }) {
@@ -67,12 +61,8 @@ export function MonitoringDetailsPanel({
   }
 
   return (
-    <FacilityOverviewPanel
-      items={items}
-      monitoringStatus={monitoringStatus}
-      name={name}
-      onSelectDevice={onSelectDevice}
-      statuses={statuses}
-    />
+    <p className="flex h-full items-center justify-center px-6 text-center text-xs text-muted-foreground">
+      Select an event to see its evidence, or a device or zone to see how it is doing.
+    </p>
   );
 }

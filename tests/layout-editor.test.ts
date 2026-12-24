@@ -12,7 +12,7 @@ import {
   toSegments,
 } from "#/routes/(platform)/device.$id/-helpers/timeline";
 import { LayoutHistory } from "#/routes/(platform)/facility.$id/-helpers/history";
-import { visibleNames } from "#/routes/(platform)/facility.$id/-helpers/map-names";
+import { contrast, darkenHex, lightenHex, readableHex } from "#/routes/(platform)/facility.$id/-helpers/utils";
 import { fitViewport, toMapPoint, zoomViewport } from "#/routes/(platform)/facility.$id/-helpers/viewport";
 import { feedLayouts } from "#/routes/(platform)/manage.$id/-helpers/feed-layouts";
 
@@ -91,13 +91,13 @@ describe("map view", () => {
     expect(toMapPoint(zoomed, anchor)).toEqual(toMapPoint(viewport, anchor));
     expect(zoomViewport(viewport, 1000, anchor).scale).toBe(4);
   });
+});
 
-  test("a name that would cover another gives way to the more important one", () => {
-    const quiet = { item: item("quiet", { x: 100, y: 100 }), priority: 0, top: 20 };
-    const urgent = { item: item("urgent", { x: 130, y: 100 }), priority: 1, top: 20 };
-    const far = { item: item("far", { x: 500, y: 100 }), priority: 0, top: 20 };
-    expect([...visibleNames([], [quiet, urgent, far], 1, 10)].sort()).toEqual(["far", "urgent"]);
-  });
+test("a zone name can be read in the color of its zone", () => {
+  for (const color of ["#000000", "#78716c", "#a16207", "#dc2626", "#2563eb", "#facc15", "#ffffff"]) {
+    expect(contrast(readableHex(color, true), darkenHex(color, 0.8))).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(readableHex(color, false), lightenHex(color, 0.85))).toBeGreaterThanOrEqual(4.5);
+  }
 });
 
 test("a selection follows a repeated event and drops a removed device", () => {
