@@ -150,6 +150,29 @@ function AuthForm({ mode }: { mode: AuthMode }) {
             {isPending ? <Spinner aria-hidden data-icon="inline-start" /> : null}
             {isRegistering ? (isPending ? "Creating Your Account…" : "Sign Up") : isPending ? "Signing In…" : "Sign In"}
           </Button>
+          {isRegistering ? (
+            <p className="text-center text-xs text-muted-foreground">
+              By signing up, you agree to the{" "}
+              <a
+                className="text-foreground underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                href="https://dennise.me/terms"
+                rel="noopener"
+                target="_blank"
+              >
+                Terms of Service
+              </a>{" "}
+              and{" "}
+              <a
+                className="text-foreground underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                href="https://dennise.me/privacy"
+                rel="noopener"
+                target="_blank"
+              >
+                Privacy Policy
+              </a>
+              .
+            </p>
+          ) : null}
         </FieldGroup>
       </form>
       <p className="text-center text-sm text-muted-foreground">

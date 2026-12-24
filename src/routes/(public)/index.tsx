@@ -173,6 +173,20 @@ function Home() {
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-1 px-4 py-6 text-xs text-muted-foreground sm:px-6">
           <span>© {new Date().getFullYear()} Dennise Catolos. All rights reserved.</span>
           <span>Nanyang Polytechnic x SCCCI</span>
+          <span className="flex gap-6">
+            <a
+              className="inline-flex min-h-11 items-center underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+              href="https://dennise.me/privacy"
+            >
+              Privacy Policy
+            </a>
+            <a
+              className="inline-flex min-h-11 items-center underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+              href="https://dennise.me/terms"
+            >
+              Terms of Service
+            </a>
+          </span>
         </div>
       </footer>
     </div>
