@@ -4,6 +4,7 @@ import { and, count, desc, eq, getTableColumns, gte, like, lt, max, or } from "d
 import { z } from "zod";
 
 import { summarizeImage, summarizeVideo } from "#/lib/ai";
+import { DAILY_AI_MESSAGE, spendAiRequest } from "#/lib/ai-usage.server";
 import type { UiPayload } from "#/lib/chat/ui";
 import { createDatabase, idList, schema } from "#/lib/database";
 import { HttpError, logError } from "#/lib/http.server";
@@ -105,7 +106,8 @@ function safely<Input, Output>(tool: string, run: (input: Input) => Promise<Outp
   };
 }
 
-export function createChatTools(facilityId: string) {
+/** Creates the assistant's tools. Media inspections count toward the daily AI limit of the user who asked. */
+export function createChatTools(facilityId: string, userId: string) {
   let inspections = 0;
   const getFacilityOverview = getFacilityOverviewDefinition.server(
     safely("get_facility_overview", async () => {
@@ -645,6 +647,8 @@ export function createChatTools(facilityId: string) {
       if (!object) throw new HttpError(404, "The media file is missing from storage.");
       const bytes = await object.arrayBuffer();
       const prompt = `This media belongs to a monitored facility. Answer the user's focused question using only what is visible or audible in the media. Distinguish direct observations from uncertainty.\n\nQuestion: ${question}`;
+      const inspectable = asset.type.startsWith("video/") || asset.type.startsWith("image/");
+      if (inspectable && !(await spendAiRequest(env.DATABASE, userId))) throw new HttpError(429, DAILY_AI_MESSAGE);
       const answer = asset.type.startsWith("video/")
         ? await summarizeVideo(bytes, asset.type, prompt, { maxTokens: 800 })
         : asset.type.startsWith("image/")

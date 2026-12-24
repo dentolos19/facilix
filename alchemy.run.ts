@@ -89,6 +89,7 @@ export const App = Cloudflare.Website.Vite(
         AUTH_LIMIT: Cloudflare.RateLimit("AUTH_LIMIT", { namespaceId: 1701, simple: { limit: 10, period: 60 } }),
         // These cap what one user or facility can spend on OpenRouter: chat requests and layout imports per user, and
         // CCTV scene analyses per facility. `SCENE_LIMIT` counts only analyses that the sample cache cannot answer.
+        // `src/lib/ai-usage.server.ts` also caps each account per day, since these bindings only count up to a minute.
         CHAT_LIMIT: Cloudflare.RateLimit("CHAT_LIMIT", { namespaceId: 1702, simple: { limit: 15, period: 60 } }),
         LAYOUT_LIMIT: Cloudflare.RateLimit("LAYOUT_LIMIT", { namespaceId: 1703, simple: { limit: 5, period: 60 } }),
         SCENE_LIMIT: Cloudflare.RateLimit("SCENE_LIMIT", { namespaceId: 1704, simple: { limit: 20, period: 60 } }),

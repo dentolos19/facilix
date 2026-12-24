@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { env } from "cloudflare:workers";
 
 import { generateFacilityLayoutFromImage } from "#/lib/ai";
+import { DAILY_AI_MESSAGE, spendAiRequest } from "#/lib/ai-usage.server";
 import { getAccess } from "#/lib/auth/guard";
 import { errorResponse, HttpError, readBody } from "#/lib/http.server";
 import { parseGeneratedFacilityLayout } from "#/lib/layouts";
@@ -41,6 +42,7 @@ export const Route = createFileRoute("/api/layouts")({
             width: dimension(formData.get("canvasWidth"), 1000),
             height: dimension(formData.get("canvasHeight"), 700),
           };
+          if (!(await spendAiRequest(env.DATABASE, access.userId))) throw new HttpError(429, DAILY_AI_MESSAGE);
           const result = await generateFacilityLayoutFromImage(await image.arrayBuffer(), image.type, canvas);
           return Response.json(parseLayout(result, canvas));
         } catch (error) {

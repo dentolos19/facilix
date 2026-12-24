@@ -2,6 +2,7 @@ import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloud
 import { and, desc, eq, ne } from "drizzle-orm";
 
 import { analyzeSceneAlerts, summarizeVideo } from "#/lib/ai";
+import { spendFacilityAiRequest } from "#/lib/ai-usage.server";
 import { createDatabase, schema } from "#/lib/database";
 import { formatCount } from "#/lib/format";
 import { createLogger, describeError } from "#/lib/logs";
@@ -357,8 +358,13 @@ export class Processor extends WorkflowEntrypoint<Env, ProcessorPayload> {
         // A camera's prompt is part of the cache key, so each edit to it costs one paid analysis per chunk.
         const cached = async <T>(kind: string, analyze: () => Promise<T>): Promise<T> => {
           const compute = async () => {
-            if (await withinLimit(this.env.SCENE_LIMIT, facilityId)) return analyze();
-            throw new Error("This facility reached its limit of new scene analyses per minute.");
+            if (!(await withinLimit(this.env.SCENE_LIMIT, facilityId))) {
+              throw new Error("This facility reached its limit of new scene analyses per minute.");
+            }
+            if (!(await spendFacilityAiRequest(this.env.DATABASE, facilityId))) {
+              throw new Error("The account that created this facility reached its daily limit for AI requests.");
+            }
+            return analyze();
           };
           if (!payload.sample) return compute();
           const id = await cacheId({ guidance, visionContext, alertDescriptions, model: this.env.OPENROUTER_MODEL });

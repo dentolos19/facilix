@@ -33,7 +33,7 @@ Starting monitoring on a facility stores a schedule in its `Observer` Durable Ob
 
 - A user sees only the facilities they are a member of; admins see all. The pages' redirects only decide what to show, so every server function, route, and WebSocket checks the session and membership itself. The Worker checks a WebSocket in [`src/lib/observer.server.ts`](../../src/lib/observer.server.ts) before it reaches the `Observer`, which does not check again.
 - The text of an `HttpError` reaches the user. Anything else is logged as one JSON object and replaced with a generic message.
-- Rate limit bindings in `alchemy.run.ts` cap sign-ins per IP, chat and layout imports per user, and scene analyses per facility. A limiter that fails lets the request through. The namespace IDs 1700 to 1799 belong to Facilix, since IDs are shared across the Cloudflare account.
+- Rate limit bindings in `alchemy.run.ts` cap sign-ins per IP, chat and layout imports per user, and scene analyses per facility. A limiter that fails lets the request through. These bindings count at most a minute, so [`src/lib/ai-usage.server.ts`](../../src/lib/ai-usage.server.ts) also counts every paid AI request in D1 and stops an account at `DAILY_AI_REQUESTS` per UTC day. Call it right before any new request to a paid model. See [0006](../decisions/0006-daily-ai-limit.md). The namespace IDs 1700 to 1799 belong to Facilix, since IDs are shared across the Cloudflare account.
 
 ## Bindings and Secrets
 

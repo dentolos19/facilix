@@ -22,6 +22,13 @@
       "when": 1797835676900,
       "tag": "0002_retention_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1798075225054,
+      "tag": "0003_daily_ai_limit",
+      "breakpoints": true
     }
   ]
 }

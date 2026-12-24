@@ -11,6 +11,7 @@ import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 
 import { createChatAdapter } from "#/lib/ai";
+import { DAILY_AI_MESSAGE, secondsUntilReset, spendAiRequest } from "#/lib/ai-usage.server";
 import { canAccessFacility, getAccess } from "#/lib/auth/guard";
 import { createChatTools } from "#/lib/chat";
 import { createDatabase, schema } from "#/lib/database";
@@ -71,6 +72,13 @@ export const Route = createFileRoute("/api/chat")({
           .limit(1);
         if (!facility) return new Response("Facility not found.", { status: 404 });
 
+        if (!(await spendAiRequest(env.DATABASE, access.userId))) {
+          return new Response(DAILY_AI_MESSAGE, {
+            status: 429,
+            headers: { "Retry-After": String(secondsUntilReset()) },
+          });
+        }
+
         // Stops the model, and what it costs, when the user stops the answer or leaves.
         const abortController = new AbortController();
         const stream = chat({
@@ -90,7 +98,7 @@ When citing evidence, refer to devices, zones, and events by their names — nev
 
 Use get_facility_overview when a visual facility map or device overview would help the user understand the layout or status. Use get_sensor_history when a chart of sensor readings would be helpful. Use list_facility_media when media evidence would help answer the question. Use inspect_facility_media when the user asks about the contents of a specific media file. Your answers will be complemented by auto-generated visual cards and maps rendered from tool output data, so focus your text on analysis and recommendations.`,
           ],
-          tools: createChatTools(facilityId),
+          tools: createChatTools(facilityId, access.userId),
           agentLoopStrategy: maxIterations(8),
           modelOptions: {
             maxCompletionTokens: 1800,

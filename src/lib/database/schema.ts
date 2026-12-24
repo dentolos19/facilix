@@ -103,6 +103,15 @@ export const verification = sqliteTable("verifications", {
     .$onUpdate(() => new Date()),
 });
 
+/** How many paid AI requests an account made on its latest day of use. See `src/lib/ai-usage.server.ts`. */
+export const aiUsage = sqliteTable("ai_usage", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  day: text("day").notNull(), // the UTC date, such as "2026-12-24"
+  requests: integer("requests").notNull(),
+});
+
 export const facility = sqliteTable("facilities", {
   id: text("id")
     .primaryKey()
