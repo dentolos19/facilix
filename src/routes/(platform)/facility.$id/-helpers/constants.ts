@@ -1,42 +1,33 @@
-import { CctvIcon, Grid3x3Icon, type LucideIcon, RadioIcon, ThermometerIcon } from "lucide-react";
+import type { IconShape, PlacedItemType } from "#/lib/placed-items";
 
-import type { PlacedItemType } from "./types";
-
-/** Visual dimensions and colours for each component type (fallback defaults). */
-export const ITEM_DEFS: Record<
-  PlacedItemType,
-  { width: number; height: number; fill: string; stroke: string; label: string }
-> = {
-  Zone: { width: 140, height: 90, fill: "rgba(59,130,246,0.08)", stroke: "#3b82f6", label: "Zone" },
-  CCTV: { width: 36, height: 36, fill: "#10b981", stroke: "#059669", label: "CCTV" },
-  Sensor: { width: 36, height: 36, fill: "#8b5cf6", stroke: "#7c3aed", label: "Sensor" },
-  Signal: { width: 36, height: 36, fill: "#06b6d4", stroke: "#0891b2", label: "Signal" },
+/** Outline colors for items that have no color of their own. */
+export const STROKE_COLORS: Record<PlacedItemType, string> = {
+  Zone: "#3b82f6",
+  CCTV: "#059669",
+  Sensor: "#7c3aed",
+  Signal: "#0891b2",
 };
 
-/** What the palette in Edit mode offers. */
-export const PLACEABLE_ITEMS: {
-  label: PlacedItemType;
-  icon: LucideIcon;
-  description: string;
-  color: string;
-}[] = [
-  { color: "text-blue-600 dark:text-blue-400", description: "A room or area", icon: Grid3x3Icon, label: "Zone" },
-  {
-    color: "text-emerald-600 dark:text-emerald-400",
-    description: "A camera with video analysis",
-    icon: CctvIcon,
-    label: "CCTV",
-  },
-  {
-    color: "text-violet-600 dark:text-violet-400",
-    description: "Temperature, air, doors, and more",
-    icon: ThermometerIcon,
-    label: "Sensor",
-  },
-  {
-    color: "text-cyan-600 dark:text-cyan-400",
-    description: "A gateway or access point",
-    icon: RadioIcon,
-    label: "Signal",
-  },
-];
+/** Available icon shapes for each non-zone component type. */
+export const ICON_SHAPE_OPTIONS: Record<string, { value: IconShape; label: string }[]> = {
+  CCTV: [
+    { value: "camera", label: "Camera" },
+    { value: "eye", label: "Eye" },
+    { value: "video", label: "Video" },
+    { value: "monitoring", label: "Monitoring" },
+  ],
+  Sensor: [
+    { value: "wifi", label: "Wi-Fi" },
+    { value: "thermometer", label: "Thermometer" },
+    { value: "droplet", label: "Humidity" },
+    { value: "wind", label: "Wind" },
+    { value: "activity", label: "Activity" },
+    { value: "sun", label: "Sun" },
+  ],
+  Signal: [
+    { value: "exclamation", label: "Exclamation" },
+    { value: "antenna", label: "Antenna" },
+    { value: "signal-bars", label: "Signal Bars" },
+    { value: "satellite", label: "Satellite" },
+  ],
+};

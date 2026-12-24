@@ -8,7 +8,7 @@ Facilix should read as a professional facility monitoring console: dense, neutra
 - Components come from shadcn/ui in the `radix-vega` style on Radix UI primitives, configured in [`components.json`](components.json). Generated primitives live in [`src/components/ui`](src/components/ui).
 - Icons come from Lucide.
 - Charts use Recharts through the shadcn/ui chart wrapper.
-- The facility editor draws the 2D map with Konva and the 3D view with React Three Fiber and Drei. 3D facility objects live in [`src/components/objects`](src/components/objects).
+- The facility editor draws the 2D map with Konva and the 3D view with React Three Fiber and Drei. 3D facility objects live in the facility route's [`-components/objects`](<src/routes/(platform)/facility.$id/-components/objects>).
 - Toasts use Sonner, and assistant messages render Markdown with Streamdown.
 
 ## Styling

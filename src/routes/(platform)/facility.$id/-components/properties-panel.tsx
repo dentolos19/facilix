@@ -7,18 +7,15 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "#/
 import { Field, FieldLabel } from "#/components/ui/field";
 import { Input } from "#/components/ui/input";
 import { ScrollArea } from "#/components/ui/scroll-area";
+import type { JsonObject, JsonValue } from "#/lib/json";
 import { normalizePlugins } from "#/lib/monitoring/plugins";
+import { DEFAULT_ICON_SHAPES, type PlacedItem } from "#/lib/placed-items";
 import { getSimulationStream, listSimulationStreams, SEGMENT_SEC } from "#/lib/simulation/cctv";
 import { listSimulationSensors } from "#/lib/simulation/sensors";
-import type {
-  JsonObject,
-  JsonValue,
-  PlacedItem,
-  PropertiesPanelProps,
-} from "#/routes/(platform)/facility.$id/-helpers/types";
-import { DEFAULT_ICON_SHAPES, ICON_SHAPE_OPTIONS } from "#/routes/(platform)/facility.$id/-helpers/types";
-import { ZONE_TYPE_CONFIGS } from "#/routes/(platform)/facility.$id/-helpers/zone-types";
+import { ZONE_TYPES } from "#/lib/zone-types";
 
+import { ICON_SHAPE_OPTIONS } from "../-helpers/constants";
+import type { PropertiesPanelProps } from "../-helpers/types";
 import { PluginSettings } from "./plugin-settings";
 import { NumberField, SelectField, TextAreaField, TextField } from "./property-fields";
 
@@ -138,7 +135,7 @@ export function PropertiesPanel({
                     description="Decides which furniture the 3D view shows."
                     label="Zone Type"
                     onChange={(zoneType) => updateProps({ zoneType })}
-                    options={Object.values(ZONE_TYPE_CONFIGS)}
+                    options={[...ZONE_TYPES]}
                     value={text(item.props.zoneType, "generic")}
                   />
                 </>

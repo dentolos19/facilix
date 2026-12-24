@@ -5,6 +5,7 @@ import { Building2Icon, Loader2Icon, PlusIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
+import { countEvents, PortfolioError } from "#/components/portfolio-dashboard";
 import { deviceStatusStyle, FACILITY_STATUS, StatusBadge, TONE_COLOR } from "#/components/status-indicator";
 import { Button } from "#/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "#/components/ui/card";
@@ -27,11 +28,10 @@ import { type FacilityAnalytics, getFacilityAnalytics } from "#/lib/functions/an
 import { createFacility, type FacilityRow, getFacilities } from "#/lib/functions/facility";
 import { generateFacilityLayoutFromFile } from "#/lib/functions/facility-layout";
 import { MAX_FACILITY_NAME_LENGTH } from "#/lib/layouts";
+import type { CanvasItemLayout, CanvasLayoutData, PlacedItem } from "#/lib/placed-items";
 import { getShowAllFacilitiesPreference } from "#/lib/preferences";
-import type { CanvasItemLayout, CanvasLayoutData, PlacedItem } from "#/routes/(platform)/facility.$id/-helpers/types";
 
 import { PlatformPageHeader } from "./-components/platform-page-header";
-import { countEvents, PortfolioError } from "./-components/portfolio-dashboard-shared";
 
 export const Route = createFileRoute("/(platform)/(dashboard)/dashboard")({
   component: Page,

@@ -4,8 +4,8 @@ import { DeviceStatusBadge } from "#/components/status-indicator";
 import { formatCount, formatLabel } from "#/lib/format";
 import type { DeviceStatus } from "#/lib/monitoring/device-status";
 import { isMonitored } from "#/lib/monitoring/health";
-import type { PlacedItem } from "#/routes/(platform)/facility.$id/-helpers/types";
-import { getZoneTypeConfig } from "#/routes/(platform)/facility.$id/-helpers/zone-types";
+import type { PlacedItem } from "#/lib/placed-items";
+import { getZoneType } from "#/lib/zone-types";
 
 const POINTER_GAP = 12;
 const EDGE_MARGIN = 8;
@@ -55,7 +55,7 @@ export function FacilityHoverCard({ containerRef, item, items, status, x, y }: F
 function describe(item: PlacedItem, items: PlacedItem[]): string {
   if (item.type === "Zone") {
     const count = items.filter((device) => device.zoneId === item.id).length;
-    return `${getZoneTypeConfig(item.props.zoneType).label} zone, ${formatCount(count, "device")}`;
+    return `${getZoneType(item.props.zoneType).label} zone, ${formatCount(count, "device")}`;
   }
   const kind = item.type === "Sensor" ? `${formatLabel(String(item.props.sensorType ?? ""))} Sensor`.trim() : item.type;
   const zone = item.zoneId ? items.find((candidate) => candidate.id === item.zoneId) : null;

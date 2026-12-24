@@ -43,7 +43,9 @@ import { Spinner } from "#/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "#/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip";
 import type { MonitoringStatus } from "#/lib/monitoring/types";
-import type { EditMode, LayerMove } from "#/routes/(platform)/facility.$id/-helpers/types";
+import type { LayerMove } from "#/lib/placed-items";
+
+import type { EditMode } from "../-helpers/types";
 
 export interface FacilityHeaderProps {
   canDelete: boolean;

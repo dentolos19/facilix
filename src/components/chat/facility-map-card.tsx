@@ -8,8 +8,8 @@ import { Button } from "#/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "#/components/ui/dialog";
 import type { UiFacilityMap, UiFacilityMapItem } from "#/lib/chat/ui";
 import { isMonitored } from "#/lib/monitoring/health";
+import { PLACEABLE_ITEMS } from "#/lib/placeable-items";
 import { cn } from "#/lib/utils";
-import { PLACEABLE_ITEMS } from "#/routes/(platform)/facility.$id/-helpers/constants";
 
 const PADDING = 24;
 const DEVICE_RADIUS = 16;

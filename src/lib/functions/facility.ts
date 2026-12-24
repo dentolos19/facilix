@@ -6,19 +6,19 @@ import { createDatabase, idList, schema } from "#/lib/database";
 import { getAccessContext, requireAccessContext, requireFacilityAccess } from "#/lib/functions/access";
 import { handleErrors } from "#/lib/functions/middleware";
 import { HttpError } from "#/lib/http.server";
+import type { JsonObject } from "#/lib/json";
 import { MAX_FACILITY_NAME_LENGTH, parseImportedFacilityLayout } from "#/lib/layouts";
 import { type DeviceStatus, loadDeviceStatuses } from "#/lib/monitoring/device-status";
 import { loadMonitoringStatus } from "#/lib/monitoring/monitoring-status.server";
-import { isSampleAsset } from "#/lib/simulation/cctv";
 import {
   type CanvasLayoutData,
-  type JsonObject,
   type PlacedItem,
   type PlacedItemType,
   toCanvasData,
   toDevicePayloads,
   toZonePayloads,
-} from "#/routes/(platform)/facility.$id/-helpers/types";
+} from "#/lib/placed-items";
+import { isSampleAsset } from "#/lib/simulation/cctv";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────
 

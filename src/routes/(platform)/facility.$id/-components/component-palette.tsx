@@ -1,6 +1,6 @@
 import { ScrollArea } from "#/components/ui/scroll-area";
-import { PLACEABLE_ITEMS } from "#/routes/(platform)/facility.$id/-helpers/constants";
-import type { PlacedItem, PlacedItemType } from "#/routes/(platform)/facility.$id/-helpers/types";
+import { PLACEABLE_ITEMS } from "#/lib/placeable-items";
+import type { PlacedItem, PlacedItemType } from "#/lib/placed-items";
 
 import { DeviceRows } from "./device-list";
 

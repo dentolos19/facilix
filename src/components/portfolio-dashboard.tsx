@@ -14,12 +14,11 @@ import { Card, CardContent, CardHeader } from "#/components/ui/card";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "#/components/ui/empty";
 import { Skeleton } from "#/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "#/components/ui/toggle-group";
+import type { PortfolioFacility } from "#/hooks/use-portfolio-analytics";
 import { formatCount, formatDateTime } from "#/lib/format";
 import type { AnalyticsTimeRange, FacilityAnalytics } from "#/lib/functions/analytics";
 import type { LogSeverity } from "#/lib/monitoring/logs";
 import { cn } from "#/lib/utils";
-
-import type { PortfolioFacility } from "./use-portfolio-analytics";
 
 export const RANGE_LABELS: Record<AnalyticsTimeRange, string> = {
   "24h": "Last 24 hours",

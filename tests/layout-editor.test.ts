@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import type { FacilityEventView } from "#/lib/functions/events";
 import type { RecordingRow, VideoFrameRow } from "#/lib/functions/recordings";
 import { deselectRemoved, findEvent, selectItem } from "#/lib/monitoring/selection";
+import type { PlacedItem } from "#/lib/placed-items";
 import {
   describeDetections,
   framesOf,
@@ -12,7 +13,6 @@ import {
 } from "#/routes/(platform)/device.$id/-helpers/timeline";
 import { LayoutHistory } from "#/routes/(platform)/facility.$id/-helpers/history";
 import { visibleNames } from "#/routes/(platform)/facility.$id/-helpers/map-names";
-import type { PlacedItem } from "#/routes/(platform)/facility.$id/-helpers/types";
 import { fitViewport, toMapPoint, zoomViewport } from "#/routes/(platform)/facility.$id/-helpers/viewport";
 import { feedLayouts } from "#/routes/(platform)/manage.$id/-helpers/feed-layouts";
 

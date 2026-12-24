@@ -23,6 +23,7 @@ import { ScrollArea } from "#/components/ui/scroll-area";
 import { Spinner } from "#/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip";
 import { useIsMobile } from "#/hooks/use-mobile";
+import { useMonitoring } from "#/hooks/use-monitoring";
 import { usePageTitle } from "#/hooks/use-page-title";
 import { formatCount } from "#/lib/format";
 import { type FacilityEventView, groupFacilityEvents } from "#/lib/functions/events";
@@ -30,6 +31,7 @@ import { deleteFacility, duplicateFacility, loadFacility, saveFacility } from "#
 import { generateFacilityLayoutFromFile } from "#/lib/functions/facility-layout";
 import { getFacilitySettings, saveFacilitySettings } from "#/lib/functions/facility-settings";
 import { clearContainerLogs } from "#/lib/functions/server";
+import type { JsonObject } from "#/lib/json";
 import { createFacilityLayoutDocument, parseImportedFacilityLayout } from "#/lib/layouts";
 import { isMonitored } from "#/lib/monitoring/health";
 import { DEFAULT_FACILITY_SETTINGS, type FacilitySettings } from "#/lib/monitoring/logs";
@@ -40,6 +42,19 @@ import {
   selectedItemId as getSelectedItemId,
   selectItem,
 } from "#/lib/monitoring/selection";
+import {
+  DEFAULT_PROPS,
+  DEFAULT_SIZES,
+  fromSnapshot,
+  type LayerMove,
+  type PlacedItem,
+  type PlacedItemType,
+  recomputeZoneLinks,
+  reorderItem,
+  toCanvasData,
+  toDevicePayloads,
+  toZonePayloads,
+} from "#/lib/placed-items";
 import { cn } from "#/lib/utils";
 
 import { CanvasEditor } from "./-components/canvas-editor";
@@ -52,20 +67,9 @@ import { FacilityLogsDialog } from "./-components/facility-logs-dialog";
 import { FacilitySettingsDialog } from "./-components/facility-settings-dialog";
 import { MonitoringDetailsPanel } from "./-components/monitoring-details-panel";
 import { PropertiesPanel } from "./-components/properties-panel";
-import type { CanvasEditorHandle, JsonObject, LayerMove, PlacedItem, PlacedItemType } from "./-helpers/types";
-import {
-  DEFAULT_PROPS,
-  DEFAULT_SIZES,
-  fromSnapshot,
-  recomputeZoneLinks,
-  reorderItem,
-  toCanvasData,
-  toDevicePayloads,
-  toZonePayloads,
-} from "./-helpers/types";
+import type { CanvasEditorHandle } from "./-helpers/types";
 import { useFacilityEvents } from "./-helpers/use-facility-events";
 import { useLayoutEditor } from "./-helpers/use-layout-editor";
-import { useMonitoring } from "./-helpers/use-monitoring";
 import { layoutBounds } from "./-helpers/viewport";
 
 const Facility3DView = lazy(() =>

@@ -12,14 +12,6 @@ import {
 import { AlertItem } from "#/components/alert-item";
 import { EventChart } from "#/components/event-chart";
 import { MetricCard } from "#/components/metric-card";
-import { StateMessage } from "#/components/state-message";
-import { DEVICE_STATUS, DeviceStatusBadge, TONE_ORDER } from "#/components/status-indicator";
-import { Button } from "#/components/ui/button";
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "#/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#/components/ui/table";
-import { formatCount, formatDuration, formatExact, formatMeasurement, formatRelative } from "#/lib/format";
-import type { AnalyticsTimeRange, DeviceInfo, FacilityAnalytics } from "#/lib/functions/analytics";
-import { isMonitored } from "#/lib/monitoring/health";
 import {
   countEvents,
   DashboardControls,
@@ -29,7 +21,15 @@ import {
   PortfolioLoading,
   RANGE_LABELS,
   RefreshError,
-} from "#/routes/(platform)/(dashboard)/-components/portfolio-dashboard-shared";
+} from "#/components/portfolio-dashboard";
+import { StateMessage } from "#/components/state-message";
+import { DEVICE_STATUS, DeviceStatusBadge, TONE_ORDER } from "#/components/status-indicator";
+import { Button } from "#/components/ui/button";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "#/components/ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#/components/ui/table";
+import { formatCount, formatDuration, formatExact, formatMeasurement, formatRelative } from "#/lib/format";
+import type { AnalyticsTimeRange, DeviceInfo, FacilityAnalytics } from "#/lib/functions/analytics";
+import { isMonitored } from "#/lib/monitoring/health";
 
 import { MonitoringNotice } from "./monitoring-notice";
 

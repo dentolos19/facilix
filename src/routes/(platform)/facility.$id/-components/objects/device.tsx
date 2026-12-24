@@ -3,8 +3,7 @@ import {
   DEVICE_MARKER_RADIUS,
   DEVICE_POLE_RADIUS,
   type DevicePlacement,
-} from "#/routes/(platform)/facility.$id/-helpers/scene-geometry";
-
+} from "../../-helpers/scene-geometry";
 import { ModelPart } from "./model-part";
 
 interface DeviceProps {

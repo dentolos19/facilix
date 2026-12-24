@@ -1,4 +1,4 @@
-import type { PlacedItem } from "./types";
+import type { PlacedItem } from "#/lib/placed-items";
 
 /** Sizes on screen, in pixels. The width of a letter is an estimate, which is close enough to keep names apart. */
 const LETTER_WIDTH = 6;

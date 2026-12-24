@@ -2,7 +2,7 @@ import type { DetailRow } from "#/components/detail-list";
 import { formatDuration, formatLabel, formatMeasurement } from "#/lib/format";
 import { getSimulationStream, SEGMENT_SEC } from "#/lib/simulation/cctv";
 import { listSimulationSensors } from "#/lib/simulation/sensors";
-import { getZoneTypeConfig } from "#/routes/(platform)/facility.$id/-helpers/zone-types";
+import { getZoneType } from "#/lib/zone-types";
 
 const SOURCES: Record<string, string> = {
   "http-pull": "HTTP Pull",
@@ -66,7 +66,7 @@ export function deviceProperties(type: string, data: Record<string, unknown>): D
     );
   }
 
-  if (type === "Zone") rows.push({ label: "Zone Type", value: getZoneTypeConfig(text(data.zoneType)).label });
+  if (type === "Zone") rows.push({ label: "Zone Type", value: getZoneType(text(data.zoneType)).label });
 
   return rows.filter((row) => row !== false);
 }

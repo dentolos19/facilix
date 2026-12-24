@@ -3,8 +3,8 @@ import { ChevronRightIcon } from "lucide-react";
 import { deviceStatusStyle, StatusIcon, TONE_ORDER, TONE_TEXT } from "#/components/status-indicator";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "#/components/ui/empty";
 import { isMonitored } from "#/lib/monitoring/health";
+import type { PlacedItem } from "#/lib/placed-items";
 import { cn } from "#/lib/utils";
-import type { PlacedItem } from "#/routes/(platform)/facility.$id/-helpers/types";
 
 interface DeviceRowsProps {
   devices: PlacedItem[];

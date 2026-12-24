@@ -8,11 +8,11 @@ import { DAILY_AI_MESSAGE, spendAiRequest } from "#/lib/ai-usage.server";
 import type { UiPayload } from "#/lib/chat/ui";
 import { createDatabase, idList, schema } from "#/lib/database";
 import { HttpError, logError } from "#/lib/http.server";
+import type { JsonObject } from "#/lib/json";
 import { isReporting, loadDeviceStatuses } from "#/lib/monitoring/device-status";
 import { assessHealth } from "#/lib/monitoring/health";
 import { withoutQuery } from "#/lib/monitoring/monitor";
 import { loadMonitoringStatus } from "#/lib/monitoring/monitoring-status.server";
-import type { JsonObject } from "#/routes/(platform)/facility.$id/-helpers/types";
 
 const emptyInput = z.object({});
 

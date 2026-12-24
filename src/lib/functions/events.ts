@@ -6,9 +6,9 @@ import { createDatabase, idList, schema } from "#/lib/database";
 import { requireFacilityAccess } from "#/lib/functions/access";
 import { handleErrors } from "#/lib/functions/middleware";
 import { cursorDate, rowLimit } from "#/lib/functions/query";
+import type { JsonObject, JsonValue } from "#/lib/json";
 import { normalizeFacilitySettings, shouldShowInGlobalEvents } from "#/lib/monitoring/logs";
 import type { EventAttachmentKind, EventAttachmentRole, EventAttachmentVariant } from "#/lib/monitoring/utils";
-import type { JsonObject, JsonValue } from "#/routes/(platform)/facility.$id/-helpers/types";
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 

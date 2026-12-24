@@ -1,5 +1,4 @@
-import type { RoomDescriptor, WallSegment } from "#/routes/(platform)/facility.$id/-helpers/scene-geometry";
-
+import type { RoomDescriptor, WallSegment } from "../../-helpers/scene-geometry";
 import { ModelPart } from "./model-part";
 
 const LIGHT_FLOOR_COLORS: Record<RoomDescriptor["zoneType"], string> = {

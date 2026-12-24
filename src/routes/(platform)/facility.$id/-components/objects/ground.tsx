@@ -1,4 +1,4 @@
-import type { Rect } from "#/routes/(platform)/facility.$id/-helpers/scene-geometry";
+import type { Rect } from "../../-helpers/scene-geometry";
 
 export function Ground({ bounds, isDark }: { bounds: Rect; isDark: boolean }) {
   return (

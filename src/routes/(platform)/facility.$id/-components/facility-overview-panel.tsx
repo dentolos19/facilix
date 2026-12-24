@@ -3,7 +3,7 @@ import { formatCount } from "#/lib/format";
 import type { DeviceStatus } from "#/lib/monitoring/device-status";
 import { isMonitored } from "#/lib/monitoring/health";
 import type { MonitoringStatus } from "#/lib/monitoring/types";
-import type { PlacedItem } from "#/routes/(platform)/facility.$id/-helpers/types";
+import type { PlacedItem } from "#/lib/placed-items";
 
 import { DetailsPanel, DetailsSection } from "./details-panel";
 import { DeviceRows } from "./device-list";

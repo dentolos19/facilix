@@ -5,6 +5,7 @@ import { analyzeSceneAlerts, summarizeVideo } from "#/lib/ai";
 import { spendFacilityAiRequest } from "#/lib/ai-usage.server";
 import { createDatabase, schema } from "#/lib/database";
 import { formatCount } from "#/lib/format";
+import type { JsonObject } from "#/lib/json";
 import { createLogger, describeError } from "#/lib/logs";
 import { selectRepresentativeFrames, type StoredDetectionRef } from "#/lib/monitoring/event-evidence";
 import {
@@ -38,7 +39,6 @@ import { type EventAttachmentInput, recordEvent } from "#/lib/monitoring/utils";
 import { withinLimit } from "#/lib/rate-limit.server";
 import { isSampleAsset } from "#/lib/simulation/cctv";
 import { cachedSampleResult, cacheId, createSampleFrameSource, type SampleRef } from "#/lib/simulation/frames";
-import type { JsonObject } from "#/routes/(platform)/facility.$id/-helpers/types";
 
 /**
  * Durable processor for CCTV video segments.

@@ -5,6 +5,7 @@ import { CircleCheckIcon, Loader2Icon, OctagonXIcon, RefreshCwIcon, WorkflowIcon
 import { startTransition, useCallback, useEffect, useRef, useState } from "react";
 
 import { MetricCard } from "#/components/metric-card";
+import { PortfolioError, RefreshError } from "#/components/portfolio-dashboard";
 import { ProcessList } from "#/components/process-list";
 import { PROCESS_STATUS } from "#/components/status-indicator";
 import { Button } from "#/components/ui/button";
@@ -23,7 +24,6 @@ import { isProcessActive } from "#/lib/monitoring/process-steps";
 import { cn } from "#/lib/utils";
 
 import { PlatformPageHeader } from "./-components/platform-page-header";
-import { PortfolioError, RefreshError } from "./-components/portfolio-dashboard-shared";
 
 export const Route = createFileRoute("/(platform)/(dashboard)/workflows")({
   component: Page,

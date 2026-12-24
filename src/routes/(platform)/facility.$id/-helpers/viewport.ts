@@ -1,4 +1,4 @@
-import type { PlacedItem } from "./types";
+import type { PlacedItem } from "#/lib/placed-items";
 
 /** Where the map sits on screen: a map point is at `x + point * scale`. */
 export interface Viewport {

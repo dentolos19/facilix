@@ -18,25 +18,16 @@ import { deviceStatusStyle, type StatusTone } from "#/components/status-indicato
 import { Button } from "#/components/ui/button";
 import { formatCount } from "#/lib/format";
 import { isMonitored } from "#/lib/monitoring/health";
+import { PLACEABLE_ITEMS } from "#/lib/placeable-items";
+import { DEFAULT_ICON_SHAPES, type PlacedItem, type PlacedItemType } from "#/lib/placed-items";
 import { cn } from "#/lib/utils";
-import { ITEM_DEFS, PLACEABLE_ITEMS } from "#/routes/(platform)/facility.$id/-helpers/constants";
-import { useIsomorphicLayoutEffect, useResizeObserver } from "#/routes/(platform)/facility.$id/-helpers/hooks";
-import { DEVICE_NAME_WIDTH, visibleNames, ZONE_NAME_GAP } from "#/routes/(platform)/facility.$id/-helpers/map-names";
-import type { CanvasEditorProps, PlacedItem, PlacedItemType } from "#/routes/(platform)/facility.$id/-helpers/types";
-import { DEFAULT_ICON_SHAPES } from "#/routes/(platform)/facility.$id/-helpers/types";
-import {
-  type CanvasColors,
-  darkenHex,
-  getCanvasColors,
-  hexToRgba,
-  lightenHex,
-} from "#/routes/(platform)/facility.$id/-helpers/utils";
-import {
-  fitViewport,
-  toMapPoint,
-  type Viewport,
-  zoomViewport,
-} from "#/routes/(platform)/facility.$id/-helpers/viewport";
+
+import { STROKE_COLORS } from "../-helpers/constants";
+import { useIsomorphicLayoutEffect, useResizeObserver } from "../-helpers/hooks";
+import { DEVICE_NAME_WIDTH, visibleNames, ZONE_NAME_GAP } from "../-helpers/map-names";
+import type { CanvasEditorProps } from "../-helpers/types";
+import { type CanvasColors, darkenHex, getCanvasColors, hexToRgba, lightenHex } from "../-helpers/utils";
+import { fitViewport, toMapPoint, type Viewport, zoomViewport } from "../-helpers/viewport";
 
 function normRect(r: { x1: number; y1: number; x2: number; y2: number }) {
   return {
@@ -697,7 +688,7 @@ function shapeHandlers({
 }
 
 function itemColor(item: PlacedItem): string {
-  return String(item.props.iconColor ?? ITEM_DEFS[item.type].stroke);
+  return String(item.props.iconColor ?? STROKE_COLORS[item.type]);
 }
 
 function ZoneShape({

@@ -1,5 +1,5 @@
-import type { PlacedItem } from "./types";
-import { getZoneTypeConfig, type ZoneType } from "./zone-types";
+import type { PlacedItem } from "#/lib/placed-items";
+import { getZoneType, type ZoneType } from "#/lib/zone-types";
 
 export const CANVAS_SCALE = 0.05;
 
@@ -293,7 +293,7 @@ function buildWallSegments(
 }
 
 function resolveZoneType(zone: PlacedItem): ZoneType {
-  const configuredType = getZoneTypeConfig(zone.props.zoneType).value;
+  const configuredType = getZoneType(zone.props.zoneType).value;
   if (configuredType !== "generic") return configuredType;
 
   // Existing layouts predate the persisted Zone Type field, so retain their intended scene treatment.

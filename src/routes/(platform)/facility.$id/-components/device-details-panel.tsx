@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 
 import { CameraPlugins } from "#/components/camera-plugins";
+import { CctvPlayer } from "#/components/cctv-player";
 import { DetailList } from "#/components/detail-list";
 import { SensorReading, useLatestReading } from "#/components/sensor-reading";
 import { DeviceStatusBadge, severityStyle, StatusIcon } from "#/components/status-indicator";
@@ -10,10 +11,9 @@ import type { FacilityEventView } from "#/lib/functions/events";
 import { deviceProperties } from "#/lib/monitoring/device-properties";
 import type { DeviceStatus } from "#/lib/monitoring/device-status";
 import { isMonitored } from "#/lib/monitoring/health";
+import type { PlacedItem } from "#/lib/placed-items";
 import { getSimulationStream } from "#/lib/simulation/cctv";
-import type { PlacedItem } from "#/routes/(platform)/facility.$id/-helpers/types";
 
-import { CctvPlayer } from "./cctv-player";
 import { DetailsPanel, DetailsSection } from "./details-panel";
 
 const MAX_EVENTS = 20;

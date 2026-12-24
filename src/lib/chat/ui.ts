@@ -1,5 +1,6 @@
+import type { JsonObject } from "#/lib/json";
 import type { OverallStatus } from "#/lib/monitoring/health";
-import type { JsonObject, PlacedItemType } from "#/routes/(platform)/facility.$id/-helpers/types";
+import type { PlacedItemType } from "#/lib/placed-items";
 
 export interface UiFacilitySummary {
   facilityName: string;

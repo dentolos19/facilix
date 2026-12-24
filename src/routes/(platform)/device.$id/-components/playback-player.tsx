@@ -11,13 +11,13 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { toggleFullscreen } from "#/components/cctv-player";
 import { severityStyle, StatusIcon } from "#/components/status-indicator";
 import { Button } from "#/components/ui/button";
 import { Spinner } from "#/components/ui/spinner";
 import { formatCount, formatDuration, formatExact, formatLabel, formatMoment } from "#/lib/format";
 import type { VideoFrameRow } from "#/lib/functions/recordings";
 import { cn } from "#/lib/utils";
-import { toggleFullscreen } from "#/routes/(platform)/facility.$id/-components/cctv-player";
 
 import { describeDetections, framesOf, locate, type Segment } from "../-helpers/timeline";
 import { DetectionFrame } from "./detection-frame";

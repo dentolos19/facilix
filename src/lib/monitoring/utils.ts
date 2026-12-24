@@ -1,7 +1,7 @@
 import type { createDatabase } from "#/lib/database";
 import * as schema from "#/lib/database/schema";
+import type { JsonObject } from "#/lib/json";
 import { createLogger } from "#/lib/logs";
-import type { JsonObject } from "#/routes/(platform)/facility.$id/-helpers/types";
 
 const log = createLogger("monitoring-utils");
 

@@ -1,4 +1,4 @@
-import type { PlacedItem } from "./types";
+import type { PlacedItem } from "#/lib/placed-items";
 
 /** Edits with the same key this close together, such as typing a name, undo as one. */
 const MERGE_WINDOW_MS = 1_000;

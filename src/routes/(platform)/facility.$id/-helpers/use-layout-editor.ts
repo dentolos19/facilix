@@ -1,7 +1,8 @@
 import { useCallback, useRef, useState } from "react";
 
+import type { PlacedItem } from "#/lib/placed-items";
+
 import { LayoutHistory } from "./history";
-import type { PlacedItem } from "./types";
 
 /** The map layout, with undo and redo, and whether it still needs saving. */
 export function useLayoutEditor() {

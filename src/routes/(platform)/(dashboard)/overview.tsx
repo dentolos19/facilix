@@ -7,13 +7,6 @@ import { useState } from "react";
 import { AlertItem } from "#/components/alert-item";
 import { EventChart } from "#/components/event-chart";
 import { MetricCard } from "#/components/metric-card";
-import { FACILITY_STATUS, StatusBadge } from "#/components/status-indicator";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "#/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#/components/ui/table";
-import { formatCount, formatRelative } from "#/lib/format";
-import type { AnalyticsTimeRange } from "#/lib/functions/analytics";
-
-import { PlatformPageHeader } from "./-components/platform-page-header";
 import {
   collectAlerts,
   countEvents,
@@ -26,8 +19,15 @@ import {
   RANGE_LABELS,
   RefreshError,
   sumBy,
-} from "./-components/portfolio-dashboard-shared";
-import { usePortfolioAnalytics } from "./-components/use-portfolio-analytics";
+} from "#/components/portfolio-dashboard";
+import { FACILITY_STATUS, StatusBadge } from "#/components/status-indicator";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "#/components/ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#/components/ui/table";
+import { usePortfolioAnalytics } from "#/hooks/use-portfolio-analytics";
+import { formatCount, formatRelative } from "#/lib/format";
+import type { AnalyticsTimeRange } from "#/lib/functions/analytics";
+
+import { PlatformPageHeader } from "./-components/platform-page-header";
 
 export const Route = createFileRoute("/(platform)/(dashboard)/overview")({
   component: RouteComponent,

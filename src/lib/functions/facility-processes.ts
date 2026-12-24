@@ -6,7 +6,7 @@ import { createDatabase, idList, schema } from "#/lib/database";
 import { requireAccessContext, requireFacilityAccess } from "#/lib/functions/access";
 import { handleErrors } from "#/lib/functions/middleware";
 import { cursorDate, rowLimit } from "#/lib/functions/query";
-import type { JsonObject } from "#/routes/(platform)/facility.$id/-helpers/types";
+import type { JsonObject } from "#/lib/json";
 
 export const PROCESS_STATUSES = [
   "queued",

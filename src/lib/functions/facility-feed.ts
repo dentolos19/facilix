@@ -9,9 +9,7 @@ import { handleErrors } from "#/lib/functions/middleware";
 import { HttpError } from "#/lib/http.server";
 import { type DeviceStatus, loadDeviceStatuses } from "#/lib/monitoring/device-status";
 import { loadMonitoringStatus } from "#/lib/monitoring/monitoring-status.server";
-import type { FeedLayouts } from "#/routes/(platform)/facility.$id/-helpers/types";
-
-export type { FeedLayouts } from "#/routes/(platform)/facility.$id/-helpers/types";
+import type { FeedLayouts } from "#/lib/placed-items";
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 

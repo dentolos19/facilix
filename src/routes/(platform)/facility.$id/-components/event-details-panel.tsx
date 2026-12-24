@@ -1,6 +1,5 @@
 import { AlertTriangleIcon, Maximize2Icon, VideoIcon, ZoomInIcon, ZoomOutIcon } from "lucide-react";
-import type { CSSProperties } from "react";
-import { useMemo, useState } from "react";
+import { type CSSProperties, useMemo, useState } from "react";
 
 import { DetailList, type DetailRow } from "#/components/detail-list";
 import { type DetectionBox, EvidenceImage } from "#/components/evidence-image";

@@ -14,15 +14,6 @@ import { useState } from "react";
 
 import { AlertItem } from "#/components/alert-item";
 import { MetricCard } from "#/components/metric-card";
-import { DeviceStatusBadge, FACILITY_STATUS, SEVERITY, StatusBadge, TONE_COLOR } from "#/components/status-indicator";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "#/components/ui/card";
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#/components/ui/table";
-import { ToggleGroup, ToggleGroupItem } from "#/components/ui/toggle-group";
-import { formatCount } from "#/lib/format";
-import type { AnalyticsTimeRange, FacilityAnalytics } from "#/lib/functions/analytics";
-
-import { PlatformPageHeader } from "./-components/platform-page-header";
 import {
   AllClear,
   collectAlerts,
@@ -35,8 +26,17 @@ import {
   RANGE_LABELS,
   RefreshError,
   sumBy,
-} from "./-components/portfolio-dashboard-shared";
-import { usePortfolioAnalytics } from "./-components/use-portfolio-analytics";
+} from "#/components/portfolio-dashboard";
+import { DeviceStatusBadge, FACILITY_STATUS, SEVERITY, StatusBadge, TONE_COLOR } from "#/components/status-indicator";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "#/components/ui/card";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#/components/ui/table";
+import { ToggleGroup, ToggleGroupItem } from "#/components/ui/toggle-group";
+import { usePortfolioAnalytics } from "#/hooks/use-portfolio-analytics";
+import { formatCount } from "#/lib/format";
+import type { AnalyticsTimeRange, FacilityAnalytics } from "#/lib/functions/analytics";
+
+import { PlatformPageHeader } from "./-components/platform-page-header";
 
 export const Route = createFileRoute("/(platform)/(dashboard)/security")({
   component: RouteComponent,

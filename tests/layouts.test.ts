@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { parseImportedFacilityLayout } from "#/lib/layouts";
-import { fromSnapshot, type PlacedItem, recomputeZoneLinks } from "#/routes/(platform)/facility.$id/-helpers/types";
+import { fromSnapshot, type PlacedItem, recomputeZoneLinks } from "#/lib/placed-items";
 
 const zone: PlacedItem = {
   id: "zone",

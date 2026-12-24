@@ -1,10 +1,10 @@
 import { useState } from "react";
 
 import { CameraPlugins } from "#/components/camera-plugins";
+import { CctvPlayer } from "#/components/cctv-player";
 import { Switch } from "#/components/ui/switch";
 import type { DeviceDetail } from "#/lib/functions/facility";
 import { getSimulationStream } from "#/lib/simulation/cctv";
-import { CctvPlayer } from "#/routes/(platform)/facility.$id/-components/cctv-player";
 
 import { CctvDetectionsTab } from "./cctv-detections";
 import { CctvPlaybackTab } from "./cctv-playback";

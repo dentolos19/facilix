@@ -1,7 +1,6 @@
 import type { ComponentType } from "react";
 
-import type { DecorationItem } from "#/routes/(platform)/facility.$id/-helpers/scene-geometry";
-
+import type { DecorationItem } from "../../-helpers/scene-geometry";
 import { Barrel } from "./barrel";
 import { Cabinet } from "./cabinet";
 import { Chair } from "./chair";

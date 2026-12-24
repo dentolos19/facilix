@@ -1,8 +1,9 @@
 import { sql } from "drizzle-orm";
 import { index, integer, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
+import type { JsonObject } from "#/lib/json";
 import type { FacilitySettings } from "#/lib/monitoring/logs";
-import type { CanvasLayoutData, JsonObject } from "#/routes/(platform)/facility.$id/-helpers/types";
+import type { CanvasLayoutData } from "#/lib/placed-items";
 
 export const asset = sqliteTable("assets", {
   id: text("id")

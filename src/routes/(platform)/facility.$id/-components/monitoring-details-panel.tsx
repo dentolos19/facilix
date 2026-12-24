@@ -2,7 +2,7 @@ import type { FacilityEventView } from "#/lib/functions/events";
 import type { DeviceStatus } from "#/lib/monitoring/device-status";
 import type { MonitoringSelection } from "#/lib/monitoring/selection";
 import type { MonitoringStatus } from "#/lib/monitoring/types";
-import type { PlacedItem } from "#/routes/(platform)/facility.$id/-helpers/types";
+import type { PlacedItem } from "#/lib/placed-items";
 
 import { DeviceDetailsPanel } from "./device-details-panel";
 import { EventDetailsPanel } from "./event-details-panel";

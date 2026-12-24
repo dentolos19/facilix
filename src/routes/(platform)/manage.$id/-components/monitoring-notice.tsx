@@ -3,8 +3,8 @@ import { CirclePauseIcon, PencilIcon, PlayIcon } from "lucide-react";
 
 import { Button } from "#/components/ui/button";
 import { Spinner } from "#/components/ui/spinner";
+import { useMonitoring } from "#/hooks/use-monitoring";
 import type { FacilityAnalytics } from "#/lib/functions/analytics";
-import { useMonitoring } from "#/routes/(platform)/facility.$id/-helpers/use-monitoring";
 
 /** Says that the figures are only history while nothing monitors the facility, and starts monitoring. */
 export function MonitoringNotice({ analytics, onStarted }: { analytics: FacilityAnalytics; onStarted: () => void }) {

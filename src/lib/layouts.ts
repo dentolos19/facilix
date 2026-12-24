@@ -1,14 +1,13 @@
 import { z } from "zod";
 
+import type { JsonObject, JsonValue } from "#/lib/json";
 import {
   DEFAULT_PROPS,
   DEFAULT_SIZES,
-  type JsonObject,
-  type JsonValue,
   type PlacedItem,
   type PlacedItemType,
   recomputeZoneLinks,
-} from "#/routes/(platform)/facility.$id/-helpers/types";
+} from "#/lib/placed-items";
 
 export const FACILITY_LAYOUT_FORMAT = "facilix-facility-layout";
 export const FACILITY_LAYOUT_VERSION = 1;

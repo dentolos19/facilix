@@ -1,4 +1,4 @@
-import type { FeedLayouts } from "#/lib/functions/facility-feed";
+import type { FeedLayouts } from "#/lib/placed-items";
 
 const COLUMNS = { lg: 12, md: 10, sm: 6 };
 const CAMERA_SIZE = { h: 9, w: 6 };

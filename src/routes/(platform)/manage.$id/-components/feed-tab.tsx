@@ -11,6 +11,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { ResponsiveGridLayout, useContainerWidth, verticalCompactor } from "react-grid-layout/react";
 import { toast } from "sonner";
 
+import { CctvPlayer } from "#/components/cctv-player";
 import { SensorReading } from "#/components/sensor-reading";
 import { StateMessage } from "#/components/state-message";
 import { DeviceStatusBadge } from "#/components/status-indicator";
@@ -19,14 +20,13 @@ import { Skeleton } from "#/components/ui/skeleton";
 import {
   type FacilityFeedData,
   type FeedCctvDevice,
-  type FeedLayouts,
   type FeedSensorDevice,
   getFacilityFeed,
   saveFacilityFeedLayout,
 } from "#/lib/functions/facility-feed";
+import type { FeedLayouts } from "#/lib/placed-items";
 import { getSimulationStream } from "#/lib/simulation/cctv";
 import { cn } from "#/lib/utils";
-import { CctvPlayer } from "#/routes/(platform)/facility.$id/-components/cctv-player";
 
 import { feedLayouts } from "../-helpers/feed-layouts";
 
