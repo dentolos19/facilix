@@ -96,6 +96,8 @@ export const Route = createFileRoute("/(platform)/facility/$id/")({
 const AUTOSAVE_DELAY_MS = 2_000;
 const AUTOSAVE_RETRY_DELAY_MS = 30_000;
 const MAX_SHOWN_EVENTS = 200;
+/** The panel that slides over the map to show what is selected. */
+const DETAILS_WIDTH = 340;
 /** What a floor plan is drawn on when the map is hidden or empty. */
 const DEFAULT_CANVAS = { height: 700, width: 1000 };
 
@@ -159,6 +161,7 @@ function FacilityPage({ facilityId }: { facilityId: string }) {
   const [selection, setSelection] = useState<MonitoringSelection>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [hovered, setHovered] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [pane, setPane] = useState<Pane>("events");
 
   const [openDialog, setOpenDialog] = useState<"chat" | "edit" | "import" | "logs" | "settings" | null>(null);
@@ -555,6 +558,11 @@ function FacilityPage({ facilityId }: { facilityId: string }) {
       options: { enabled: isEditing && layout.canRedo, ignoreInputs: true },
     },
     { callback: saveNow, hotkey: "Mod+S", options: { enabled: isEditing } },
+    {
+      callback: () => showDetails(null),
+      hotkey: "Escape",
+      options: { enabled: !isEditing && selection !== null && openDialog === null && !isChatOpen, ignoreInputs: true },
+    },
   ]);
 
   if (loadError) {
@@ -582,6 +590,8 @@ function FacilityPage({ facilityId }: { facilityId: string }) {
   const hoverItem = (id: string | null) => setHovered((current) => (id ? { x: 0, y: 0, ...current, id } : null));
   const hoverMove = (x: number, y: number) => setHovered((current) => current && { ...current, x, y });
 
+  const isDetailsOpen = !isEditing && !isMobile && shownSelection !== null;
+
   const map = (
     <div className="relative size-full" ref={mapRef}>
       {!isEditing && view === "3d" ? (
@@ -592,17 +602,21 @@ function FacilityPage({ facilityId }: { facilityId: string }) {
             </div>
           }
         >
-          <Facility3DView
-            isDark={resolvedTheme === "dark"}
-            onHoverItem={hoverItem}
-            onHoverMove={hoverMove}
-            onSelectItem={selectOnMap}
-            placedItems={items}
-            selectedItemId={selectedId}
-          />
+          <div className="size-full" style={{ paddingRight: isDetailsOpen ? DETAILS_WIDTH : 0 }}>
+            <Facility3DView
+              isDark={resolvedTheme === "dark"}
+              onHoverItem={hoverItem}
+              onHoverMove={hoverMove}
+              onSelectItem={selectOnMap}
+              placedItems={items}
+              selectedItemId={selectedId}
+            />
+          </div>
         </Suspense>
       ) : (
         <CanvasEditor
+          highlightedItemId={highlightedId}
+          insetRight={isDetailsOpen ? DETAILS_WIDTH : 0}
           onAddItem={addItem}
           onDeleteItems={deleteItems}
           onEditLayout={toggleEdit}
@@ -663,6 +677,7 @@ function FacilityPage({ facilityId }: { facilityId: string }) {
     <EventsPanel
       events={incidents.slice(0, MAX_SHOWN_EVENTS)}
       isLoading={isLoadingEvents}
+      onHoverDevice={setHighlightedId}
       onSelectDevice={openItem}
       onSelectEvent={selectEvent}
       selection={shownSelection}
@@ -706,7 +721,7 @@ function FacilityPage({ facilityId }: { facilityId: string }) {
   const activePane = activePanes.some(({ id }) => id === pane) ? pane : activePanes[0].id;
 
   return (
-    <main className="flex h-dvh w-full flex-col overflow-hidden">
+    <main className="flex h-dvh w-full flex-col overflow-hidden [view-transition-name:content]">
       <input
         accept="image/jpeg,image/png,image/webp,.json"
         aria-label="Layout file or floor plan image"
@@ -809,17 +824,41 @@ function FacilityPage({ facilityId }: { facilityId: string }) {
         </>
       ) : (
         <ResizablePanelGroup className="min-h-0 flex-1" orientation="horizontal">
-          <ResizablePanel defaultSize="22%" minSize={220}>
+          <ResizablePanel defaultSize="22%" id="list" minSize={240}>
             {isEditing ? palette : eventList}
           </ResizablePanel>
-          <ResizableHandle className="w-1.5" withHandle />
-          <ResizablePanel defaultSize="56%" minSize={280}>
-            {map}
+          <ResizableHandle className="after:w-2" />
+          <ResizablePanel id="map" minSize={280}>
+            <div className="relative size-full overflow-hidden">
+              {map}
+              {isDetailsOpen ? (
+                <aside
+                  aria-label="Details"
+                  className="absolute inset-y-0 right-0 z-20 animate-in border-l bg-background duration-200 ease-out fade-in slide-in-from-right-12"
+                  style={{ width: DETAILS_WIDTH }}
+                >
+                  {details}
+                  <Button
+                    aria-label="Close Details"
+                    className="absolute top-2 right-3 bg-background"
+                    onClick={() => showDetails(null)}
+                    size="icon-sm"
+                    variant="ghost"
+                  >
+                    <XIcon />
+                  </Button>
+                </aside>
+              ) : null}
+            </div>
           </ResizablePanel>
-          <ResizableHandle className="w-1.5" withHandle />
-          <ResizablePanel defaultSize="22%" minSize={240}>
-            {details}
-          </ResizablePanel>
+          {isEditing ? (
+            <>
+              <ResizableHandle className="after:w-2" />
+              <ResizablePanel defaultSize="22%" id="properties" minSize={240}>
+                {details}
+              </ResizablePanel>
+            </>
+          ) : null}
         </ResizablePanelGroup>
       )}
 

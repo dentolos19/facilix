@@ -11,7 +11,7 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import { useTheme } from "next-themes";
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { Circle, Group, Layer, Path, Rect, Stage, Text, Transformer } from "react-konva";
 
 import { deviceStatusStyle, type StatusTone } from "#/components/status-indicator";
@@ -26,7 +26,7 @@ import { STROKE_COLORS } from "../-helpers/constants";
 import type { CanvasEditorProps } from "../-helpers/types";
 import { useResizeObserver } from "../-helpers/use-resize-observer";
 import { type CanvasColors, darkenHex, getCanvasColors, hexToRgba, lightenHex, readableHex } from "../-helpers/utils";
-import { fitViewport, toMapPoint, type Viewport, zoomViewport } from "../-helpers/viewport";
+import { fitViewport, mixViewport, revealItem, toMapPoint, type Viewport, zoomViewport } from "../-helpers/viewport";
 
 function normRect(r: { x1: number; y1: number; x2: number; y2: number }) {
   return {
@@ -112,6 +112,9 @@ function CanvasItemIcon({ name }: { name: IconShape }) {
 
 const FONT = "Geist Variable, sans-serif";
 const ZOOM_STEP = 1.3;
+const GLIDE_MS = 260;
+const PULSE_MS = 1_600;
+const GRID_STEP = 40;
 /** Markers keep a readable size on screen whatever the zoom. */
 const MIN_MARKER_SCALE = 0.75;
 const MAX_MARKER_SCALE = 1.2;
@@ -134,6 +137,13 @@ function markerScaleAt(scale: number): number {
 
 type Point = { x: number; y: number };
 
+/** Dots that move and zoom with the map. Their spacing doubles before they get too dense to look at. */
+function gridStyle({ scale, x, y }: Viewport) {
+  let step = GRID_STEP * scale;
+  while (step < 20) step *= 2;
+  return { backgroundPosition: `${x}px ${y}px`, backgroundSize: `${step}px ${step}px` };
+}
+
 function mapLabel(items: PlacedItem[]): string {
   const zones = items.filter((item) => item.type === "Zone").length;
   const summary = `Facility map with ${formatCount(items.length - zones, "device")} in ${formatCount(zones, "zone")}.`;
@@ -143,6 +153,8 @@ function mapLabel(items: PlacedItem[]): string {
 /** The facility map. Shows where devices are and how they are doing, and lays them out in Edit mode. */
 export function CanvasEditor({
   ref,
+  highlightedItemId,
+  insetRight,
   readOnly,
   placedItems,
   selectedItemId,
@@ -162,6 +174,8 @@ export function CanvasEditor({
 }: CanvasEditorProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<Konva.Stage>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const glideRef = useRef(0);
   const marqueeRef = useRef<Konva.Rect>(null);
   const marqueeStartRef = useRef<Point | null>(null);
   const dragStartRef = useRef<Map<string, Point> | null>(null);
@@ -177,7 +191,9 @@ export function CanvasEditor({
   useResizeObserver(containerRef, (entry) => {
     const next = { height: entry.contentRect.height, width: entry.contentRect.width };
     setSize(next);
-    if (isFitted && next.width > 0 && next.height > 0) setViewport(fitViewport(placedItems, next));
+    if (!isFitted || next.width === 0 || next.height === 0) return;
+    cancelAnimationFrame(glideRef.current);
+    setViewport(fitViewport(placedItems, { ...next, width: next.width - insetRight }));
   });
 
   // The theme class lands on <html> after this component renders.
@@ -187,28 +203,67 @@ export function CanvasEditor({
   }, [resolvedTheme]);
 
   const moveViewport = useCallback((next: Viewport | ((current: Viewport) => Viewport)) => {
+    cancelAnimationFrame(glideRef.current);
     setIsFitted(false);
     setViewport(next);
   }, []);
 
-  const fit = useCallback(() => {
-    setIsFitted(true);
-    setViewport(fitViewport(placedItems, size));
-  }, [placedItems, size]);
+  /** Moves the map over a moment, so the eye can follow where everything went. */
+  const glideTo = useCallback((target: Viewport) => {
+    cancelAnimationFrame(glideRef.current);
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setViewport(target);
+      return;
+    }
+    let from: Viewport | null = null;
+    const startedAt = performance.now();
+    const step = (now: number) => {
+      const progress = Math.min(1, Math.max(0, now - startedAt) / GLIDE_MS);
+      setViewport((current) => {
+        from ??= current;
+        return progress === 1 ? target : mixViewport(from, target, 1 - (1 - progress) ** 3);
+      });
+      if (progress < 1) glideRef.current = requestAnimationFrame(step);
+    };
+    glideRef.current = requestAnimationFrame(step);
+  }, []);
+  useEffect(() => () => cancelAnimationFrame(glideRef.current), []);
 
-  const zoomBy = (factor: number) =>
-    moveViewport((current) => zoomViewport(current, factor, { x: size.width / 2, y: size.height / 2 }));
+  const visibleSize = { ...size, width: size.width - insetRight };
+
+  const fit = () => {
+    setIsFitted(true);
+    glideTo(fitViewport(placedItems, visibleSize));
+  };
+
+  const zoomBy = (factor: number) => {
+    setIsFitted(false);
+    glideTo(zoomViewport(viewport, factor, { x: visibleSize.width / 2, y: size.height / 2 }));
+  };
+
+  // A panel that opens over the map moves the map aside. Once the viewer has moved the map themselves, it only moves
+  // when the panel or the edge would hide what they selected.
+  const keepInView = useEffectEvent(() => {
+    if (size.width === 0) return;
+    if (isFitted) {
+      glideTo(fitViewport(placedItems, visibleSize));
+      return;
+    }
+    const selected = placedItems.find((item) => item.id === selectedItemId);
+    if (selected && readOnly) glideTo(revealItem(viewport, selected, visibleSize));
+  });
+  useEffect(() => keepInView(), [insetRight, selectedItemId]);
 
   useImperativeHandle(
     ref,
     () => ({
       fit: (items) => {
         setIsFitted(true);
-        setViewport(fitViewport(items, size));
+        glideTo(fitViewport(items, size));
       },
       getCenter: () => toMapPoint(viewport, { x: size.width / 2, y: size.height / 2 }),
     }),
-    [size, viewport],
+    [glideTo, size, viewport],
   );
 
   // React listens to wheel events passively, and a passive listener cannot keep the page from zooming.
@@ -396,12 +451,19 @@ export function CanvasEditor({
       ref={containerRef}
       role="group"
     >
+      <div aria-hidden className="map-grid absolute inset-0" ref={gridRef} style={gridStyle(viewport)} />
       {size.width > 0 && size.height > 0 && (
         <Stage
           className={cn("size-full", readOnly && "cursor-grab active:cursor-grabbing")}
           draggable={readOnly}
           height={size.height}
           onClick={(event) => readOnly && isBackground(event) && onSelectItem(null)}
+          onDragMove={(event) => {
+            // The grid follows by itself, since the map's position is only stored once the drag ends.
+            if (!isBackground(event) || !gridRef.current) return;
+            Object.assign(gridRef.current.style, gridStyle({ scale: viewport.scale, ...event.target.position() }));
+          }}
+          onDragStart={() => cancelAnimationFrame(glideRef.current)}
           onDragEnd={(event) => {
             if (!isBackground(event)) return;
             const { x, y } = event.target.position();
@@ -427,6 +489,7 @@ export function CanvasEditor({
                 colors,
                 isDark: resolvedTheme === "dark",
                 isMultiSelected: selectedItemIds.has(item.id),
+                isHighlighted: item.id === highlightedItemId,
                 isSelected: item.id === selectedItemId,
                 item,
                 onClick: (event: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => handleItemClick(item, event),
@@ -486,7 +549,10 @@ export function CanvasEditor({
       )}
 
       {placedItems.length > 0 && (
-        <div className="absolute right-3 bottom-3 flex bg-background">
+        <div
+          className="absolute bottom-3 flex bg-background transition-[right] duration-200 ease-out"
+          style={{ right: insetRight + 12 }}
+        >
           <Button aria-label="Zoom out" onClick={() => zoomBy(1 / ZOOM_STEP)} size="icon-sm" variant="outline">
             <MinusIcon />
           </Button>
@@ -610,6 +676,7 @@ function ItemMenu({
 interface ShapeProps {
   colors: CanvasColors;
   isDark: boolean;
+  isHighlighted: boolean;
   isMultiSelected: boolean;
   isSelected: boolean;
   item: PlacedItem;
@@ -671,12 +738,12 @@ function ZoneShape({
 }: ShapeProps & {
   onUpdateItem: CanvasEditorProps["onUpdateItem"];
 }) {
-  const { isDark, isMultiSelected, isSelected, item, readOnly, scale } = props;
+  const { isDark, isHighlighted, isMultiSelected, isSelected, item, readOnly, scale } = props;
   const areaRef = useRef<Konva.Rect>(null);
   const transformerRef = useRef<Konva.Transformer>(null);
   const color = itemColor(item);
   const isResizable = isSelected && !readOnly;
-  const labelSize = 11 / scale;
+  const labelSize = 12 / scale;
   const isNameInside = scale >= MIN_INSIDE_NAME_SCALE;
 
   useLayoutEffect(() => {
@@ -701,10 +768,10 @@ function ZoneShape({
       <Group {...shapeHandlers(props)}>
         <Rect
           cornerRadius={2 / scale}
-          fill={hexToRgba(color, isSelected ? 0.15 : 0.08)}
+          fill={hexToRgba(color, isSelected || isHighlighted ? 0.18 : 0.1)}
           height={item.height}
           ref={areaRef}
-          stroke={isSelected ? lightenHex(color, 0.2) : darkenHex(color, 0.15)}
+          stroke={isSelected ? lightenHex(color, 0.2) : isDark ? color : darkenHex(color, 0.15)}
           strokeScaleEnabled={false}
           strokeWidth={isSelected || isMultiSelected ? 2 : 1}
           width={item.width}
@@ -714,6 +781,7 @@ function ZoneShape({
           fill={readableHex(color, isDark)}
           fontFamily={FONT}
           fontSize={labelSize}
+          fontStyle="600"
           height={labelSize * 1.2}
           listening={false}
           text={item.name}
@@ -749,7 +817,7 @@ function DeviceShape({
   onOpenDevice?: (id: string) => void;
   status?: string;
 }) {
-  const { colors, isMultiSelected, isSelected, item, scale } = props;
+  const { colors, isHighlighted, isMultiSelected, isSelected, item, scale } = props;
   const color = itemColor(item);
   const tone = status ? deviceStatusStyle(status).tone : null;
   // While monitoring is off, every device would carry the same mark, and the header already says so.
@@ -758,6 +826,20 @@ function DeviceShape({
   const iconShape = String(item.props.iconShape ?? DEFAULT_ICON_SHAPES[item.type]);
   const isMarked = isSelected || isMultiSelected;
   const radius = MARKER_RADIUS + (isMarked ? 4 : 0);
+  const pulseRef = useRef<Konva.Circle>(null);
+  const isPulsing = isHighlighted || glyph === STATUS_GLYPH.critical;
+
+  // A ring spreads from a device that needs attention, or whose event is under the pointer.
+  useEffect(() => {
+    const ring = pulseRef.current;
+    if (!ring || !isPulsing || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    let frame = requestAnimationFrame(function step(now) {
+      const progress = (now % PULSE_MS) / PULSE_MS;
+      ring.setAttrs({ opacity: 0.7 * (1 - progress), radius: MARKER_RADIUS + 18 * progress });
+      frame = requestAnimationFrame(step);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [isPulsing]);
 
   return (
     <Group
@@ -766,6 +848,15 @@ function DeviceShape({
       scaleX={markerScale / scale}
       scaleY={markerScale / scale}
     >
+      {isPulsing && (
+        <Circle
+          listening={false}
+          radius={MARKER_RADIUS + 6}
+          ref={pulseRef}
+          stroke={isHighlighted ? color : colors.critical}
+          strokeWidth={2}
+        />
+      )}
       {isMarked && <Circle dash={[3, 3]} listening={false} radius={radius + 4} stroke={color} strokeWidth={1.5} />}
       <Circle
         fill={isSelected ? lightenHex(color, 0.2) : color}

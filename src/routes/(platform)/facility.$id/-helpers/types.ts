@@ -14,6 +14,10 @@ export interface CanvasEditorHandle {
 
 export interface CanvasEditorProps {
   ref: Ref<CanvasEditorHandle>;
+  /** How much of the right edge a panel covers. The map fits into what is left. */
+  insetRight: number;
+  /** A device to mark, such as the one behind the event under the pointer. */
+  highlightedItemId: string | null;
   readOnly: boolean;
   placedItems: PlacedItem[];
   selectedItemId: string | null;

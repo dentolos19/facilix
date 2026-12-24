@@ -12,7 +12,6 @@ import {
   CopyIcon,
   DownloadIcon,
   EllipsisVerticalIcon,
-  EyeIcon,
   ImagePlusIcon,
   type LucideIcon,
   MapIcon,
@@ -41,6 +40,7 @@ import {
   MenubarTrigger,
 } from "#/components/ui/menubar";
 import { Spinner } from "#/components/ui/spinner";
+import { ToggleGroup, ToggleGroupItem } from "#/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip";
 import type { MonitoringStatus } from "#/lib/monitoring/types";
 import type { LayerMove } from "#/lib/placed-items";
@@ -91,19 +91,24 @@ function MenuBar(props: FacilityHeaderProps) {
   const { editMode, isDirty, isSaving, monitoringStatus, name } = props;
   const isEditing = editMode === "edit";
   return (
-    <header className="flex h-8 shrink-0 items-center gap-2 border-b px-1 pointer-coarse:h-12">
+    <header className="flex h-10 shrink-0 items-center gap-2 border-b px-1.5 pointer-coarse:h-12">
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button asChild size="icon-sm" variant="ghost">
+            <Link aria-label="Back to Facilities" to="/dashboard">
+              <ArrowLeftIcon />
+            </Link>
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>Back to Facilities</TooltipContent>
+      </Tooltip>
+      <h1 className="min-w-0 truncate text-sm font-medium">{name}</h1>
+      <Divider />
       <Menubar className="h-auto border-0 p-0 pointer-coarse:h-auto">
         <MenubarMenu>
           <MenubarTrigger>File</MenubarTrigger>
           <MenubarContent>
             <FileItems {...props} />
-            <MenubarSeparator />
-            <MenubarItem asChild>
-              <Link to="/dashboard">
-                <ArrowLeftIcon />
-                Back to Dashboard
-              </Link>
-            </MenubarItem>
           </MenubarContent>
         </MenubarMenu>
         {isEditing ? (
@@ -115,15 +120,14 @@ function MenuBar(props: FacilityHeaderProps) {
           </MenubarMenu>
         ) : null}
       </Menubar>
-      <h1 className="min-w-0 truncate text-xs text-muted-foreground">{name}</h1>
       {isEditing ? (
-        <span className="sr-only" role="status">
+        <span className="truncate text-xs text-muted-foreground" role="status">
           {saveState(isDirty, isSaving)}
         </span>
       ) : monitoringStatus === "stopped" ? null : (
         <StatusBadge style={MONITORING_STATUS[monitoringStatus]} />
       )}
-      <div className="ml-auto flex items-center gap-0.5">
+      <div className="ml-auto flex shrink-0 items-center gap-0.5">
         {isEditing ? <EditActions {...props} /> : <MonitoringActions {...props} />}
       </div>
     </header>
@@ -156,7 +160,7 @@ function PhoneHeader(props: FacilityHeaderProps) {
           Done
         </Button>
       ) : (
-        <PhoneMonitoringButton {...props} />
+        <MonitoringButton {...props} />
       )}
       <MoreMenu {...props} />
     </header>
@@ -167,12 +171,13 @@ function saveState(isDirty: boolean, isSaving: boolean): string {
   return isSaving ? "Saving…" : isDirty ? "Not saved yet" : "All changes saved";
 }
 
-function PhoneMonitoringButton({ isMonitoringBusy, monitoringStatus, onToggleMonitoring }: FacilityHeaderProps) {
+function MonitoringButton({ isMobile, isMonitoringBusy, monitoringStatus, onToggleMonitoring }: FacilityHeaderProps) {
   const isRunning = monitoringStatus === "running";
   return (
     <Button
       disabled={isMonitoringBusy}
       onClick={onToggleMonitoring}
+      size={isMobile ? "default" : "sm"}
       variant={isRunning || isMonitoringBusy ? "outline" : "default"}
     >
       {isMonitoringBusy ? (
@@ -184,24 +189,33 @@ function PhoneMonitoringButton({ isMonitoringBusy, monitoringStatus, onToggleMon
       )}
       <span>
         {monitoringStatus === "stopping" || isRunning ? "Stop" : "Start"}
-        <span className="sr-only"> Monitoring</span>
+        <span className={isMobile ? "sr-only" : undefined}> Monitoring</span>
       </span>
     </Button>
   );
 }
 
 function MonitoringActions(props: FacilityHeaderProps) {
-  const { chat, facilityId, isMonitoringBusy, monitoringStatus, onChangeView, onToggleMonitoring, view } = props;
-  const isRunning = monitoringStatus === "running";
+  const { chat, facilityId, onChangeView, view } = props;
   return (
     <>
-      <IconButton
-        disabled={isMonitoringBusy}
-        icon={isRunning ? SquareIcon : PlayIcon}
-        isBusy={isMonitoringBusy}
-        label={isRunning || monitoringStatus === "stopping" ? "Stop Monitoring" : "Start Monitoring"}
-        onClick={onToggleMonitoring}
-      />
+      <ToggleGroup
+        aria-label="Map View"
+        onValueChange={(next) => next && onChangeView(next === "3d" ? "3d" : "2d")}
+        size="sm"
+        spacing={0}
+        type="single"
+        value={view}
+        variant="outline"
+      >
+        <ToggleGroupItem className="h-7 px-2.5 text-xs" value="2d">
+          2D
+        </ToggleGroupItem>
+        <ToggleGroupItem className="h-7 px-2.5 text-xs" value="3d">
+          3D
+        </ToggleGroupItem>
+      </ToggleGroup>
+      <Divider />
       <Tooltip>
         <TooltipTrigger asChild>
           <Button asChild size="icon-sm" variant="ghost">
@@ -212,31 +226,35 @@ function MonitoringActions(props: FacilityHeaderProps) {
         </TooltipTrigger>
         <TooltipContent>Manage</TooltipContent>
       </Tooltip>
-      <IconButton
-        icon={BoxIcon}
-        isPressed={view === "3d"}
-        label={view === "3d" ? "Show in 2D" : "Show in 3D"}
-        onClick={() => onChangeView(view === "3d" ? "2d" : "3d")}
-      />
-      {chat}
-      <IconButton icon={PencilIcon} label="Edit Layout" onClick={props.onToggleEdit} />
       <IconButton icon={TerminalIcon} label="Logs and Workflows" onClick={props.onOpenLogs} />
+      {chat}
       <IconButton icon={SettingsIcon} label="Settings" onClick={props.onOpenSettings} />
+      <Divider />
+      <IconButton icon={PencilIcon} label="Edit Layout" onClick={props.onToggleEdit} />
+      <MonitoringButton {...props} />
     </>
   );
 }
 
-function EditActions({ isDirty, isSaving, onOpenSettings, onSave, onToggleEdit }: FacilityHeaderProps) {
+function EditActions(props: FacilityHeaderProps) {
+  const { canRedo, canUndo, isDirty, isSaving, onOpenSettings, onRedo, onSave, onToggleEdit, onUndo } = props;
   return (
     <>
+      <IconButton disabled={!canUndo} icon={Undo2Icon} label="Undo" onClick={onUndo} />
+      <IconButton disabled={!canRedo} icon={Redo2Icon} label="Redo" onClick={onRedo} />
+      <Divider />
       <span className="relative">
         <IconButton disabled={isSaving} icon={SaveIcon} isBusy={isSaving} label="Save" onClick={onSave} />
         {isDirty && !isSaving ? (
           <span className="pointer-events-none absolute top-0.5 right-0.5 size-2 rounded-full bg-warning" />
         ) : null}
       </span>
-      <IconButton icon={EyeIcon} label="Done Editing" onClick={onToggleEdit} />
       <IconButton icon={SettingsIcon} label="Settings" onClick={onOpenSettings} />
+      <Divider />
+      <Button onClick={onToggleEdit} size="sm">
+        <CheckIcon data-icon="inline-start" />
+        Done
+      </Button>
     </>
   );
 }
@@ -381,31 +399,28 @@ function EditItems({
   );
 }
 
+/** A thin line between groups of buttons in the bar. */
+function Divider() {
+  return <span aria-hidden className="mx-1.5 h-4 w-px shrink-0 bg-border" />;
+}
+
 function IconButton({
   disabled,
   icon: Icon,
   isBusy,
-  isPressed,
   label,
   onClick,
 }: {
   disabled?: boolean;
   icon: LucideIcon;
   isBusy?: boolean;
-  isPressed?: boolean;
   label: string;
   onClick: () => void;
 }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Button
-          aria-label={label}
-          disabled={disabled}
-          onClick={onClick}
-          size="icon-sm"
-          variant={isPressed ? "secondary" : "ghost"}
-        >
+        <Button aria-label={label} disabled={disabled} onClick={onClick} size="icon-sm" variant="ghost">
           {isBusy ? <Spinner aria-hidden /> : <Icon />}
         </Button>
       </TooltipTrigger>

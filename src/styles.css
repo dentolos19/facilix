@@ -184,3 +184,67 @@ body {
 [data-sonner-toaster][data-y-position="bottom"] {
   margin-bottom: var(--concept-notice-height);
 }
+
+/* Moving between pages fades the content, while everything around it stays in place. */
+::view-transition-old(root) {
+  display: none;
+}
+
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(content) {
+  animation: page-leave 100ms both;
+}
+
+::view-transition-new(content) {
+  animation: page-enter 240ms 60ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+@keyframes page-leave {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
+/* The dots behind the facility map. */
+.map-grid {
+  background-image: radial-gradient(
+    circle,
+    color-mix(in oklab, var(--muted-foreground) 35%, transparent) 1px,
+    transparent 1px
+  );
+}
+
+/* An event that arrives while someone is watching. */
+.event-new {
+  animation: event-arrive 1.6s cubic-bezier(0.2, 0, 0, 1);
+}
+
+@keyframes event-arrive {
+  from {
+    background-color: color-mix(in oklab, var(--foreground) 18%, transparent);
+    opacity: 0;
+  }
+
+  15% {
+    opacity: 1;
+  }
+}

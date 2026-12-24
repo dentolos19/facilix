@@ -12,7 +12,7 @@ function Layout() {
   return (
     <SidebarProvider>
       <AppSidebar />
-      <SidebarInset>
+      <SidebarInset className="[view-transition-name:content]">
         <Outlet />
       </SidebarInset>
     </SidebarProvider>

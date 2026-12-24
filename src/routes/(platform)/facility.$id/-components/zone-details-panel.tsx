@@ -40,13 +40,13 @@ export function ZoneDetailsPanel({
         </DetailsSection>
       ) : null}
       {devices.length > 0 ? (
-        <DetailsSection isBare title="Devices">
+        <DetailsSection title="Devices">
           <div className="border">
             <DeviceRows devices={devices} onSelect={onSelectDevice} statuses={statuses} />
           </div>
         </DetailsSection>
       ) : (
-        <p className="text-xs text-muted-foreground">
+        <p className="p-4 text-xs text-muted-foreground">
           No devices here. In Edit mode, place a device inside this zone to assign it.
         </p>
       )}

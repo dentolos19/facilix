@@ -40,7 +40,7 @@ function AuthPage() {
   if (session) return <Navigate replace to="/dashboard" />;
 
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center gap-6 p-4">
+    <main className="flex min-h-dvh flex-col items-center justify-center gap-6 p-4 [view-transition-name:content]">
       <Link
         className="flex min-h-11 items-center gap-2 px-2 text-base font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring"
         to="/"

@@ -13,7 +13,7 @@ import {
 } from "#/routes/(platform)/device.$id/-helpers/timeline";
 import { LayoutHistory } from "#/routes/(platform)/facility.$id/-helpers/history";
 import { contrast, darkenHex, lightenHex, readableHex } from "#/routes/(platform)/facility.$id/-helpers/utils";
-import { fitViewport, toMapPoint, zoomViewport } from "#/routes/(platform)/facility.$id/-helpers/viewport";
+import { fitViewport, revealItem, toMapPoint, zoomViewport } from "#/routes/(platform)/facility.$id/-helpers/viewport";
 import { feedLayouts } from "#/routes/(platform)/manage.$id/-helpers/feed-layouts";
 
 function item(id: string, overrides: Partial<PlacedItem> = {}): PlacedItem {
@@ -81,6 +81,13 @@ describe("map view", () => {
       expect(corner).toBeGreaterThan(limit);
     }
     expect(fitViewport([], size)).toEqual({ scale: 1, x: 0, y: 0 });
+  });
+
+  test("an item behind a panel moves into view, and one already in view stays", () => {
+    const viewport = { scale: 1, x: 0, y: 0 };
+    const hidden = revealItem(viewport, item("camera", { x: 390, y: 100 }), { height: 300, width: 300 });
+    expect(hidden).toEqual({ scale: 1, x: -130, y: 0 });
+    expect(revealItem(viewport, item("camera", { x: 100, y: 100 }), { height: 300, width: 300 })).toEqual(viewport);
   });
 
   test("zooming keeps the point under the pointer in place", () => {

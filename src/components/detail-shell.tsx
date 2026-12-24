@@ -36,7 +36,7 @@ export function DetailShell<Tab extends string>({
 }: DetailShellProps<Tab>) {
   const content = "min-h-0 flex-1 overflow-y-auto";
   return (
-    <main className="flex h-dvh min-w-0 flex-col overflow-hidden">
+    <main className="flex h-dvh min-w-0 flex-col overflow-hidden [view-transition-name:content]">
       <header className="flex h-14 shrink-0 items-center gap-2 border-b px-2 sm:gap-3 sm:px-3">
         <Button asChild size="icon" variant="ghost">
           <Link aria-label="Back to the facility map" params={{ id: facilityId }} to="/facility/$id">

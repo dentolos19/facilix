@@ -71,3 +71,23 @@ export function zoomViewport(viewport: Viewport, factor: number, anchor: Point):
   const point = toMapPoint(viewport, anchor);
   return { scale, x: anchor.x - point.x * scale, y: anchor.y - point.y * scale };
 }
+
+/** A viewport between two others, for moving the map smoothly. */
+export function mixViewport(from: Viewport, to: Viewport, progress: number): Viewport {
+  const mix = (a: number, b: number) => a + (b - a) * progress;
+  return { scale: mix(from.scale, to.scale), x: mix(from.x, to.x), y: mix(from.y, to.y) };
+}
+
+/** Moves the map as little as it takes to show the middle of an item, and not at all when it already shows. */
+export function revealItem(viewport: Viewport, item: PlacedItem, size: Size): Viewport {
+  const isZone = item.type === "Zone";
+  const x = viewport.x + (item.x + (isZone ? item.width / 2 : 0)) * viewport.scale;
+  const y = viewport.y + (item.y + (isZone ? item.height / 2 : 0)) * viewport.scale;
+  const clamp = (value: number, length: number) =>
+    Math.min(Math.max(value, FIT_PADDING), Math.max(FIT_PADDING, length - FIT_PADDING));
+  return {
+    ...viewport,
+    x: viewport.x + clamp(x, size.width) - x,
+    y: viewport.y + clamp(y, size.height) - y,
+  };
+}

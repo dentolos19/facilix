@@ -139,7 +139,7 @@ export function EventDetailsPanel({
         title={event.message}
       >
         {event.attachments.length > 0 ? (
-          <DetailsSection isBare title="Evidence">
+          <DetailsSection title="Evidence">
             <EventAttachmentViewer
               attachments={event.attachments}
               failedIds={failedIds}

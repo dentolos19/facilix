@@ -58,7 +58,7 @@ export function DeviceDetailsPanel({
       title={device.name || device.type}
     >
       {device.type === "CCTV" ? (
-        <DetailsSection isBare title="Live Feed">
+        <DetailsSection title="Live Feed">
           <CctvPlayer
             key={stream?.name}
             name={device.name || device.type}
@@ -73,7 +73,7 @@ export function DeviceDetailsPanel({
         </DetailsSection>
       ) : null}
 
-      <DetailsSection isBare title="Event History">
+      <DetailsSection title="Event History">
         {events.length > 0 ? (
           <ul className="flex flex-col gap-1">
             {events.slice(0, MAX_EVENTS).map((event) => (

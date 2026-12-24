@@ -30,14 +30,14 @@ export function DetailsPanel({
 }) {
   return (
     <ScrollArea className="h-full">
-      <div className="flex flex-col gap-4 p-4">
-        <header className="flex flex-col gap-2">
+      <div className="flex animate-in flex-col divide-y duration-200 fade-in">
+        <header className="flex flex-col gap-3 p-4">
           <PanelHeading as="h2">{heading}</PanelHeading>
-          <div className="flex items-start justify-between gap-2 border p-3">
+          <div className="flex items-start justify-between gap-2">
             <div className="flex min-w-0 flex-col items-start gap-1">
-              <p className="text-sm leading-snug font-medium wrap-anywhere">{title}</p>
+              <p className="text-base leading-snug font-medium text-pretty wrap-anywhere">{title}</p>
               <p className="text-xs text-muted-foreground">{subtitle}</p>
-              {badge ? <div className="mt-1">{badge}</div> : null}
+              {badge ? <div className="mt-1.5">{badge}</div> : null}
             </div>
             {action}
           </div>
@@ -48,20 +48,11 @@ export function DetailsPanel({
   );
 }
 
-export function DetailsSection({
-  children,
-  isBare,
-  title,
-}: {
-  children: ReactNode;
-  /** Leaves out the box, for pictures and lists that have an edge of their own. */
-  isBare?: boolean;
-  title: string;
-}) {
+export function DetailsSection({ children, title }: { children: ReactNode; title: string }) {
   return (
-    <section className="flex flex-col gap-2">
+    <section className="flex flex-col gap-3 p-4">
       <PanelHeading>{title}</PanelHeading>
-      {isBare ? children : <div className="border p-3">{children}</div>}
+      {children}
     </section>
   );
 }
