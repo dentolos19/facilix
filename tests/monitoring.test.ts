@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { describeAlertRule } from "#/lib/monitoring/alert-rules";
+import { countForLabels, describeAlertRule, evaluateCountThreshold } from "#/lib/monitoring/alert-rules";
 import { deviceProperties } from "#/lib/monitoring/device-properties";
 import { deriveDeviceStatus, type DeviceStatus } from "#/lib/monitoring/device-status";
 import { HOUR_MS, toEventSeries } from "#/lib/monitoring/event-buckets";
@@ -139,6 +139,28 @@ describe("workflow steps", () => {
     expect(states("complete", null)).toEqual(Array(6).fill("complete"));
     expect(processStepLabel("detect-0")).toBe("Detect People, Vehicles, and Objects");
     expect(processStepLabel(null)).toBe("Waiting to Start");
+  });
+});
+
+describe("alert rules", () => {
+  const detections = [
+    { frameIndex: 0, trackId: "a" },
+    { frameIndex: 0, trackId: "b" },
+    { frameIndex: 1, trackId: "a" },
+  ];
+  const rule = { enabled: true, kind: "count-threshold", operator: "gte", severity: "warn", threshold: 3 } as const;
+
+  test("count objects the way the rule says", () => {
+    const evaluate = (thresholdMode: "max-per-frame" | "total-detections" | "unique-tracks", threshold = 3) =>
+      evaluateCountThreshold(detections, { ...rule, threshold, thresholdMode });
+    expect(evaluate("max-per-frame")).toEqual({ count: 2, exceeded: false });
+    expect(evaluate("total-detections")).toEqual({ count: 3, exceeded: true });
+    expect(evaluate("unique-tracks", 2)).toEqual({ count: 2, exceeded: true });
+  });
+
+  test("count only their own labels, or everything without labels", () => {
+    expect(countForLabels({ person: 2, truck: 1 }, ["Truck"])).toBe(1);
+    expect(countForLabels({ person: 2, truck: 1 })).toBe(3);
   });
 });
 

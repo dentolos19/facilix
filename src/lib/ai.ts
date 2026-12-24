@@ -3,56 +3,29 @@ import { createOpenRouterText } from "@tanstack/ai-openrouter";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 
+import { toBase64 } from "#/lib/base64";
 import { createLogger } from "#/lib/logs";
 
 const log = createLogger("openrouter");
 
-/**
- * Cloudflare Workers-compatible OpenRouter client used for image and
- * video scene understanding in the CCTV monitoring pipeline.
- *
- * - Uses the OpenAI-compatible `/api/v1/chat/completions` endpoint.
- * - Sends base64 data URLs so we can hand it raw bytes from R2 without
- *   having to publish the objects publicly.
- * - Image and video inputs are dispatched the same way; only the
- *   `data:` MIME prefix and content-part type change.
- *
- * @see https://openrouter.ai/docs/api/reference/overview
- * @see https://openrouter.ai/docs/guides/overview/multimodal/image-understanding
- * @see https://openrouter.ai/docs/guides/overview/multimodal/videos
- */
-
 const BASE_URL = "https://openrouter.ai/api/v1";
 const OPENROUTER_TIMEOUT_MS = 45_000;
 
-/** Model id to request. Uses OpenRouter's automatic routing when none is configured. */
-function resolveModel(): string {
-  const m = env.OPENROUTER_MODEL;
-  return m && m.length > 0 ? m : "openrouter/auto";
-}
+type ChatModel = Parameters<typeof createOpenRouterText>[0];
 
 function requireApiKey(): string {
-  const key = env.OPENROUTER_API_KEY;
-  if (!key || key.length === 0) {
+  if (!env.OPENROUTER_API_KEY) {
     throw new Error("OPENROUTER_API_KEY is not configured. Set it in the deployment environment.");
   }
-  return key;
+  return env.OPENROUTER_API_KEY;
 }
 
 /** TanStack AI adapter configured with the same OpenRouter model and credentials. */
 export function createChatAdapter() {
-  const model = resolveModel() as Parameters<typeof createOpenRouterText>[0];
-  const config: Record<string, string> = {};
-  if (env.OPENROUTER_REFERER) config.httpReferer = env.OPENROUTER_REFERER;
-  if (env.OPENROUTER_TITLE) config.appTitle = env.OPENROUTER_TITLE;
-  return createOpenRouterText(model, requireApiKey(), config);
-}
-
-function attributionHeaders(): Record<string, string> {
-  const headers: Record<string, string> = {};
-  if (env.OPENROUTER_REFERER) headers["HTTP-Referer"] = env.OPENROUTER_REFERER;
-  if (env.OPENROUTER_TITLE) headers["X-OpenRouter-Title"] = env.OPENROUTER_TITLE;
-  return headers;
+  return createOpenRouterText(env.OPENROUTER_MODEL as ChatModel, requireApiKey(), {
+    appTitle: env.OPENROUTER_TITLE,
+    httpReferer: env.OPENROUTER_REFERER,
+  });
 }
 
 /** The minimal content-part shapes we send to OpenRouter. */
@@ -61,27 +34,18 @@ type ImagePart = { type: "image_url"; image_url: { url: string } };
 type VideoPart = { type: "video_url"; video_url: { url: string } };
 type ContentPart = TextPart | ImagePart | VideoPart;
 
-type ChatMessage = {
-  role: "user" | "system" | "assistant";
-  content: string | ContentPart[];
-};
-
 type ChatRequest = {
   model: string;
-  messages: ChatMessage[];
-  max_tokens?: number;
-  temperature?: number;
+  messages: { role: "user"; content: ContentPart[] }[];
+  max_tokens: number;
+  temperature: number;
+  provider?: { only: string[]; allow_fallbacks: false };
   response_format?: { type: "json_object" };
-  stream?: false;
-};
-
-type ChatChoice = {
-  finish_reason?: string | null;
-  message?: { role?: string; content?: string | null };
+  stream: false;
 };
 
 type ChatResponse = {
-  choices?: ChatChoice[];
+  choices?: { finish_reason?: string | null; message?: { content?: string | null } }[];
   error?: { message?: string; code?: number };
 };
 
@@ -104,37 +68,25 @@ const FacilityLayoutOutputSchema = z.object({
   ),
 });
 
-/** Convert raw bytes to a `data:<mime>;base64,...` URL. */
-function bytesToDataUrl(bytes: Uint8Array | ArrayBuffer, mime: string): string {
-  const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  let binary = "";
-  const chunkSize = 0x8000;
-  for (let i = 0; i < u8.byteLength; i += chunkSize) {
-    binary += String.fromCharCode(...u8.subarray(i, i + chunkSize));
-  }
-  return `data:${mime};base64,${btoa(binary)}`;
-}
-
-function resolveProvider(model: string): { only: string[]; allow_fallbacks: false } | undefined {
-  return model.startsWith("qwen/") ? { only: ["alibaba"], allow_fallbacks: false } : undefined;
+function toDataUrl(bytes: Uint8Array, mime: string): string {
+  return `data:${mime};base64,${toBase64(bytes)}`;
 }
 
 /** Sends one completion request. OpenRouter's error text goes to the logs only, because callers store what is thrown. */
 async function requestCompletion(
   parts: ContentPart[],
-  options: { maxTokens?: number; json?: boolean },
+  options: { maxTokens: number; json?: boolean },
 ): Promise<{ content: string | null; finishReason?: string | null }> {
-  const model = resolveModel();
-  const request: ChatRequest & { provider?: { only: string[]; allow_fallbacks: false } } = {
+  const model = env.OPENROUTER_MODEL;
+  const request: ChatRequest = {
     model,
     messages: [{ role: "user", content: parts }],
-    max_tokens: options.maxTokens ?? 200,
+    max_tokens: options.maxTokens,
     temperature: 0.2,
     ...(options.json ? { response_format: { type: "json_object" } } : {}),
+    ...(model.startsWith("qwen/") ? { provider: { only: ["alibaba"], allow_fallbacks: false } } : {}),
     stream: false,
   };
-  const provider = resolveProvider(model);
-  if (provider) request.provider = provider;
 
   const startedAt = Date.now();
   const signal = AbortSignal.timeout(OPENROUTER_TIMEOUT_MS);
@@ -145,7 +97,8 @@ async function requestCompletion(
         headers: {
           Authorization: `Bearer ${requireApiKey()}`,
           "Content-Type": "application/json",
-          ...attributionHeaders(),
+          "HTTP-Referer": env.OPENROUTER_REFERER,
+          "X-OpenRouter-Title": env.OPENROUTER_TITLE,
         },
         body: JSON.stringify(request),
         signal,
@@ -185,44 +138,24 @@ async function requestCompletion(
   return { content: content || null, finishReason: choice?.finish_reason };
 }
 
-/**
- * Describe a video clip (e.g. a CCTV segment) using the configured
- * OpenRouter multimodal model. Returns `null` if the model produced no
- * usable text. The model must support video input; if it doesn't,
- * OpenRouter will return an error which we surface as a thrown error
- * so the workflow step retries (or the caller can fall back).
- */
-export async function summarizeVideo(
-  videoBytes: Uint8Array | ArrayBuffer,
-  mimeType = "video/mp4",
+/** Asks the model about an image or a video. Gives `null` when it answers nothing. */
+export async function describeMedia(
+  bytes: Uint8Array,
+  mimeType: string,
   prompt: string,
-  options: { maxTokens?: number } = {},
+  options: { maxTokens: number },
 ): Promise<string | null> {
-  const url = bytesToDataUrl(videoBytes, mimeType);
-  return requestText(
+  const url = toDataUrl(bytes, mimeType);
+  const { content } = await requestCompletion(
     [
       { type: "text", text: prompt },
-      { type: "video_url", video_url: { url } },
+      mimeType.startsWith("video/")
+        ? { type: "video_url", video_url: { url } }
+        : { type: "image_url", image_url: { url } },
     ],
     options,
   );
-}
-
-/** Ask the configured multimodal model a question about a facility image. */
-export async function summarizeImage(
-  imageBytes: Uint8Array | ArrayBuffer,
-  mimeType = "image/jpeg",
-  prompt: string,
-  options: { maxTokens?: number } = {},
-): Promise<string | null> {
-  const url = bytesToDataUrl(imageBytes, mimeType);
-  return requestText(
-    [
-      { type: "text", text: prompt },
-      { type: "image_url", image_url: { url } },
-    ],
-    options,
-  );
+  return content;
 }
 
 /**
@@ -231,7 +164,7 @@ export async function summarizeImage(
  * model response before it reaches editor state.
  */
 export async function generateFacilityLayoutFromImage(
-  imageBytes: Uint8Array | ArrayBuffer,
+  bytes: Uint8Array,
   mimeType: string,
   target: { width: number; height: number },
 ): Promise<z.infer<typeof FacilityLayoutOutputSchema>> {
@@ -281,7 +214,6 @@ Rules:
 - Prefer a useful simplified layout over invented detail.
   - Do not include markdown or commentary.`;
 
-  const url = bytesToDataUrl(imageBytes, mimeType);
   return chat({
     adapter: createChatAdapter(),
     messages: [
@@ -289,7 +221,7 @@ Rules:
         role: "user",
         content: [
           { type: "text", content: prompt },
-          { type: "image", source: { type: "url", value: url } },
+          { type: "image", source: { type: "url", value: toDataUrl(bytes, mimeType) } },
         ],
       },
     ],
@@ -303,48 +235,35 @@ Rules:
 
 // ─── Scene alert analysis ────────────────────────────────────────────────
 
-/** Evidence of a scene match, with optional bounding box. */
 export interface SceneEvidence {
   label: string;
   confidence: number;
   box?: { xmin: number; ymin: number; xmax: number; ymax: number };
 }
 
-/** Result of evaluating a single scene alert description. */
-export interface SceneAlertMatch {
+interface SceneAlertMatch {
   description: string;
   matched: boolean;
   confidence?: number;
   evidence?: SceneEvidence[];
 }
 
-/** Full result of scene alert analysis. */
-export interface SceneAlertAnalysis {
+interface SceneAlertAnalysis {
   summary: string;
   matches: SceneAlertMatch[];
 }
 
 /**
- * Analyze a video clip against multiple natural-language scene alert
- * descriptions. Returns structured JSON indicating which descriptions
- * match the scene, with confidence scores and optional bounding-box evidence.
- *
- * @param videoBytes - The video segment bytes.
- * @param mimeType - MIME type of the video (default "video/mp4").
- * @param descriptions - Array of natural-language descriptions to check.
- * @param contextSuffix - Optional extra context appended to the prompt (e.g. detection counts).
- * @param guidance - Optional plugin-specific instructions for analyzing the video.
- * @returns Structured analysis with per-description match results, or null on failure.
+ * Checks a video against descriptions of what should raise an alert. `guidance` holds the plugins' own instructions, and
+ * `context` what the vision model found. Gives `null` when the answer cannot be read.
  */
 export async function analyzeSceneAlerts(
-  videoBytes: Uint8Array | ArrayBuffer,
+  bytes: Uint8Array,
   mimeType: string,
   descriptions: string[],
-  contextSuffix: string = "",
-  guidance?: string,
+  context: string,
+  guidance: string,
 ): Promise<SceneAlertAnalysis | null> {
-  if (descriptions.length === 0) return null;
-
   const descriptionList = descriptions.map((d, i) => `${i + 1}. "${d}"`).join("\n");
 
   const systemPrompt = `You are a CCTV scene analysis assistant. Analyze the video and evaluate whether each described scenario is present.
@@ -375,17 +294,17 @@ Rules:
 - confidence should reflect how certain you are about the match
 - evidence should list specific visual elements that support your judgment`;
 
-  const userPrompt = `${guidance ? `${guidance}\n\n` : ""}Evaluate the following scenarios against this CCTV video:
+  const userPrompt = `${guidance}
 
-${descriptionList}${contextSuffix}`;
+Evaluate the following scenarios against this CCTV video:
 
-  const url = bytesToDataUrl(videoBytes, mimeType);
+${descriptionList}${context}`;
 
   const result = await requestJson(
     [
       { type: "text", text: systemPrompt },
       { type: "text", text: userPrompt },
-      { type: "video_url", video_url: { url } },
+      { type: "video_url", video_url: { url: toDataUrl(bytes, mimeType) } },
     ],
     { maxTokens: 1500 },
   );
@@ -462,12 +381,8 @@ function extractJsonObject(value: string): string | null {
   return null;
 }
 
-async function requestText(parts: ContentPart[], options: { maxTokens?: number }): Promise<string | null> {
-  return (await requestCompletion(parts, options)).content;
-}
-
 /** Calls OpenRouter expecting a JSON object. */
-async function requestJson(parts: ContentPart[], options: { maxTokens?: number }): Promise<string | null> {
+async function requestJson(parts: ContentPart[], options: { maxTokens: number }): Promise<string | null> {
   const { content, finishReason } = await requestCompletion(parts, { ...options, json: true });
   const extracted = content ? extractJsonObject(content) : null;
   if (!extracted) log.warn("openrouter_json_missing", { finishReason, outputLength: content?.length ?? 0 });

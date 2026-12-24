@@ -1,25 +1,30 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
 import { and, desc, eq, ne } from "drizzle-orm";
 
-import { analyzeSceneAlerts, summarizeVideo } from "#/lib/ai";
+import { analyzeSceneAlerts, describeMedia, type SceneEvidence } from "#/lib/ai";
 import { spendFacilityAiRequest } from "#/lib/ai-usage.server";
 import { createDatabase, schema } from "#/lib/database";
 import { formatCount } from "#/lib/format";
-import type { JsonObject } from "#/lib/json";
+import { isRecord } from "#/lib/json";
 import { createLogger, describeError } from "#/lib/logs";
-import { selectRepresentativeFrames, type StoredDetectionRef } from "#/lib/monitoring/event-evidence";
 import {
-  countByLabelFilter,
-  type DetectionAlertRule,
-  type DevicePluginConfig,
+  countDetections,
+  countForLabels,
   evaluateCountThreshold,
   evaluateTransition,
+  isCooldownElapsed,
+} from "#/lib/monitoring/alert-rules";
+import { selectRepresentativeFrames, type StoredDetectionRef } from "#/lib/monitoring/event-evidence";
+import {
+  type AlertSeverity,
+  type DetectionAlertRule,
+  type DevicePluginConfig,
   filterDetectionsForPlugin,
   getPlugin,
   groupPluginsByWorkflow,
-  isCooldownElapsed,
   normalizePlugins,
   type PluginCategory,
+  type PluginWorkflowConfig,
   type ResolvedPlugin,
   resolveEnabledPlugins,
   type SceneMatchAlertRule,
@@ -58,7 +63,7 @@ import { cachedSampleResult, cacheId, createSampleFrameSource, type SampleRef } 
  * Triggered from `recordSampleSegment` via `env.PROCESSOR.create({ params })`.
  */
 
-export type SegmentPayload = {
+type SegmentPayload = {
   kind: "segment";
   facilityId: string;
   deviceId: string;
@@ -72,8 +77,6 @@ export type SegmentPayload = {
   sample?: SampleRef;
 };
 
-export type ProcessorPayload = SegmentPayload;
-
 const STEP_RETRIES = {
   retries: { limit: 3, delay: "5 seconds" as const, backoff: "exponential" as const },
   timeout: "3 minutes" as const,
@@ -84,27 +87,21 @@ const INFERENCE_STEP_RETRIES = {
   timeout: "2 minutes" as const,
 };
 
-type FacilityProcessStatus =
-  "queued" | "running" | "waiting" | "paused" | "errored" | "terminated" | "complete" | "unknown";
-
-type FacilityProcessUpdate = {
-  status?: FacilityProcessStatus;
-  step?: string | null;
-  attempt?: number | null;
-  error?: { name: string; message: string } | null;
-  output?: JsonObject | null;
-  startedAt?: Date | null;
-  completedAt?: Date | null;
-};
+type FacilityProcessUpdate = Partial<
+  Pick<
+    typeof schema.facilityProcess.$inferInsert,
+    "attempt" | "completedAt" | "error" | "output" | "startedAt" | "status" | "step"
+  >
+>;
 
 function toProcessError(error: unknown): { name: string; message: string } {
   return { name: error instanceof Error ? error.name : "WorkflowError", message: describeError(error) };
 }
 
-export class Processor extends WorkflowEntrypoint<Env, ProcessorPayload> {
+export class Processor extends WorkflowEntrypoint<Env, SegmentPayload> {
   #log = createLogger("processor");
 
-  async run(event: WorkflowEvent<ProcessorPayload>, step: WorkflowStep): Promise<unknown> {
+  async run(event: WorkflowEvent<SegmentPayload>, step: WorkflowStep): Promise<unknown> {
     const { payload } = event;
     await this.startProcess(payload.processId);
     try {
@@ -173,7 +170,7 @@ export class Processor extends WorkflowEntrypoint<Env, ProcessorPayload> {
         .from(schema.facilityDevice)
         .where(eq(schema.facilityDevice.id, deviceId))
         .limit(1);
-      const configs = normalizePlugins((row?.data as JsonObject | undefined)?.plugins);
+      const configs = normalizePlugins(row?.data.plugins);
       return resolveEnabledPlugins(configs);
     });
     const segmentPlugins = resolvedPlugins.filter(
@@ -284,12 +281,10 @@ export class Processor extends WorkflowEntrypoint<Env, ProcessorPayload> {
 
       for (const resolved of group.plugins) {
         const filtered = filterDetectionsForPlugin(result.detections, resolved.config);
-        const countMode =
-          resolved.config.kind === "workflow-object-detection" ? resolved.config.thresholdMode : "max-per-frame";
-        const countValue = computeCount(filtered, countMode);
+        const maxCount = countDetections(filtered, "max-per-frame");
         const pluginAlertResults =
           resolved.kind === "workflow-object-detection"
-            ? evaluateDetectionAlerts(filtered, countValue, resolved.config, resolved.plugin, previousSegmentData)
+            ? evaluateDetectionAlerts(filtered, resolved.config, resolved.plugin, previousSegmentData)
             : [];
 
         pluginResults.push({
@@ -299,8 +294,8 @@ export class Processor extends WorkflowEntrypoint<Env, ProcessorPayload> {
           config: resolved.config,
           detections: filtered,
           detectionCounts: countByLabel(filtered),
-          maxCount: countValue,
-          operationalState: deriveDetectionOperationalState(resolved.plugin.id, countValue),
+          maxCount,
+          operationalState: deriveDetectionOperationalState(resolved.plugin.id, maxCount),
           storedDetectionOutputs: result.storedDetectionOutputsByPlugin[resolved.plugin.id] ?? [],
           matchedAlerts: pluginAlertResults,
         });
@@ -375,7 +370,7 @@ export class Processor extends WorkflowEntrypoint<Env, ProcessorPayload> {
         try {
           if (alertDescriptions.length === 0) {
             const summary = await cached("summary", async () =>
-              summarizeVideo(
+              describeMedia(
                 await loadSegmentBytes(this.env.BUCKET, payload.assetId),
                 segmentMetadata.contentType,
                 `${guidance}${visionContext}`,
@@ -458,12 +453,11 @@ export class Processor extends WorkflowEntrypoint<Env, ProcessorPayload> {
       }
     }
 
-    const evaluatedAt = new Date(payload.endedAt || payload.startedAt);
     const cooldownResult = applyAlertCooldown(
       matchedAlerts,
       cooldownByPlugin,
       previousSegmentData?.alertState ?? {},
-      Number.isNaN(evaluatedAt.getTime()) ? new Date() : evaluatedAt,
+      new Date(payload.endedAt),
     );
     const emittedAlerts = cooldownResult.alerts;
 
@@ -480,17 +474,7 @@ export class Processor extends WorkflowEntrypoint<Env, ProcessorPayload> {
           pluginIds: group.plugins.map((entry) => entry.plugin.id),
         })),
         detectionVideo,
-        detections: allDetections.map((d) => ({
-          label: d.label,
-          confidence: d.confidence,
-          box: d.box,
-          atSec: d.atSec,
-          frameIndex: d.frameIndex,
-          trackId: d.trackId,
-          classId: d.classId,
-          prediction: d.prediction,
-          image: d.image,
-        })),
+        detections: allDetections,
         detectionCounts,
         anomalies,
         pluginResults: pluginResults.map((r) => ({
@@ -526,10 +510,10 @@ export class Processor extends WorkflowEntrypoint<Env, ProcessorPayload> {
           pluginName: a.pluginName,
           category: a.category,
           severity: a.severity,
-          description: "description" in a ? a.description : undefined,
-          count: "count" in a ? a.count : undefined,
-          threshold: "threshold" in a ? a.threshold : undefined,
-          operator: "operator" in a ? a.operator : undefined,
+          description: a.description,
+          count: a.count,
+          threshold: a.threshold,
+          operator: a.operator,
           confidence: a.confidence,
           evidence: a.evidence,
         })),
@@ -581,10 +565,10 @@ export class Processor extends WorkflowEntrypoint<Env, ProcessorPayload> {
             reason: formatAlertReason(alert),
             recommendedAction: plugin?.recommendedAction,
             severity: alert.severity,
-            count: "count" in alert ? alert.count : undefined,
-            threshold: "threshold" in alert ? alert.threshold : undefined,
-            operator: "operator" in alert ? alert.operator : undefined,
-            thresholdMode: "thresholdMode" in alert ? alert.thresholdMode : undefined,
+            count: alert.count,
+            threshold: alert.threshold,
+            operator: alert.operator,
+            thresholdMode: alert.thresholdMode,
             matchedLabels: alert.matchedLabels,
             confidence: alert.confidence,
             evidence: alert.evidence,
@@ -662,7 +646,7 @@ interface MatchedAlert {
   pluginId: string;
   pluginName: string;
   category: PluginCategory;
-  severity: import("#/lib/monitoring/plugins").AlertSeverity;
+  severity: AlertSeverity;
   /** For count-threshold alerts */
   count?: number;
   threshold?: number;
@@ -673,16 +657,11 @@ interface MatchedAlert {
   /** For scene-match */
   description?: string;
   confidence?: number;
-  evidence?: Array<{
-    label: string;
-    confidence: number;
-    box?: { xmin: number; ymin: number; xmax: number; ymax: number };
-  }>;
+  evidence?: SceneEvidence[];
 }
 
 function evaluateDetectionAlerts(
   detections: WorkflowDetection[],
-  countValue: number,
   config: WorkflowObjectDetectionDeviceConfig,
   plugin: WorkflowObjectDetectionPlugin,
   previousData: PreviousSegmentData | null,
@@ -694,57 +673,36 @@ function evaluateDetectionAlerts(
     if (!rule.enabled) continue;
 
     if (rule.kind === "count-threshold") {
-      const thresholdResult = evaluateCountThreshold(countValue, rule);
+      const { count, exceeded } = evaluateCountThreshold(detections, rule);
       results.push({
         kind: "count-threshold",
-        matched: thresholdResult.exceeded,
+        matched: exceeded,
         pluginId,
         pluginName: plugin.name,
         category: plugin.category,
         severity: rule.severity,
-        count: thresholdResult.count,
-        threshold: thresholdResult.threshold,
-        operator: thresholdResult.operator,
-        thresholdMode: thresholdResult.thresholdMode,
+        count,
+        threshold: rule.threshold,
+        operator: rule.operator,
+        thresholdMode: rule.thresholdMode,
       });
       continue;
     }
 
-    if (rule.kind === "object-enters" || rule.kind === "object-leaves") {
-      const currentCount = countByLabelFilter(
-        detections.map((d) => ({ label: d.label })),
-        rule.labels,
-      );
-      const prevCount = previousData?.detectionCounts
-        ? countByLabelWithFilter(previousData.detectionCounts, rule.labels)
-        : null;
-
-      const matched = evaluateTransition(currentCount, prevCount, rule.kind);
-      const matchedLabels = rule.labels && rule.labels.length > 0 ? rule.labels : undefined;
-
-      results.push({
-        kind: rule.kind,
-        matched,
-        pluginId,
-        pluginName: plugin.name,
-        category: plugin.category,
-        severity: rule.severity,
-        matchedLabels,
-      });
-    }
+    const currentCount = countForLabels(countByLabel(detections), rule.labels);
+    const previousCount = previousData ? countForLabels(previousData.detectionCounts, rule.labels) : null;
+    results.push({
+      kind: rule.kind,
+      matched: evaluateTransition(currentCount, previousCount, rule.kind),
+      pluginId,
+      pluginName: plugin.name,
+      category: plugin.category,
+      severity: rule.severity,
+      matchedLabels: rule.labels?.length ? rule.labels : undefined,
+    });
   }
 
   return results;
-}
-
-function countByLabelWithFilter(counts: Record<string, number>, labels?: string[]): number {
-  if (!labels || labels.length === 0) {
-    return Object.values(counts).reduce((sum, c) => sum + c, 0);
-  }
-  const labelSet = new Set(labels.map((l) => l.toLowerCase()));
-  return Object.entries(counts)
-    .filter(([label]) => labelSet.has(label.toLowerCase()))
-    .reduce((sum, [, c]) => sum + c, 0);
 }
 
 // ── Scene analysis types ────────────────────────────────────────────────
@@ -759,12 +717,8 @@ interface SceneAnalysisResult {
     description: string;
     matched: boolean;
     confidence?: number;
-    evidence?: Array<{
-      label: string;
-      confidence: number;
-      box?: { xmin: number; ymin: number; xmax: number; ymax: number };
-    }>;
-    severity: import("#/lib/monitoring/plugins").AlertSeverity;
+    evidence?: SceneEvidence[];
+    severity: AlertSeverity;
   }>;
 }
 
@@ -803,12 +757,9 @@ async function loadPreviousSegmentData(
     .limit(1);
 
   if (!prev) return null;
-  const prevData = prev.data as JsonObject | undefined;
-  if (!prevData) return null;
-
   return {
-    detectionCounts: normalizeCountRecord(prevData.detectionCounts),
-    alertState: normalizeStringRecord(prevData.alertState),
+    detectionCounts: normalizeCountRecord(prev.data.detectionCounts),
+    alertState: normalizeStringRecord(prev.data.alertState),
   };
 }
 
@@ -914,10 +865,9 @@ function buildAlertAttachments(
         pluginId: alert.pluginId,
         frameIndex: frame.frameIndex,
         atSec: frame.atSec,
-        labels: detections.length > 0 ? [...new Set(detections.map((item) => item.label))] : (frame.labels ?? []),
-        detectionCount: detections.length || frame.detectionCount || 0,
-        confidence:
-          detections.length > 0 ? Math.max(...detections.map((item) => item.confidence)) : frame.maxConfidence,
+        labels: [...new Set(detections.map((item) => item.label))],
+        detectionCount: detections.length,
+        confidence: frame.maxConfidence,
         detections: detections.map((item) => ({
           label: item.label,
           confidence: item.confidence,
@@ -1008,7 +958,7 @@ function alertSeverityRank(severity: MatchedAlert["severity"]): number {
 }
 
 function normalizeCountRecord(value: unknown): Record<string, number> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  if (!isRecord(value)) return {};
   const counts: Record<string, number> = {};
   for (const [key, count] of Object.entries(value)) {
     if (typeof count === "number" && Number.isFinite(count)) counts[key] = count;
@@ -1017,7 +967,7 @@ function normalizeCountRecord(value: unknown): Record<string, number> {
 }
 
 function normalizeStringRecord(value: unknown): Record<string, string> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  if (!isRecord(value)) return {};
   const strings: Record<string, string> = {};
   for (const [key, entry] of Object.entries(value)) {
     if (typeof entry === "string") strings[key] = entry;
@@ -1114,7 +1064,7 @@ async function persistDetectionOutputs({
   segmentId: string;
   facilityId: string;
   deviceId: string;
-  workflow: import("#/lib/monitoring/plugins").PluginWorkflowConfig;
+  workflow: PluginWorkflowConfig;
   plugins: Array<{ pluginId: string; config: DevicePluginConfig }>;
   frames: DetectionFrame[];
 }): Promise<Record<string, StoredDetectionRef[]>> {
@@ -1136,7 +1086,6 @@ async function persistDetectionOutputs({
 
     for (const plugin of plugins) {
       const detections = filterDetectionsForPlugin(frame.detections, plugin.config);
-      const serializedDetections = detections.map((d) => ({ ...d }));
       await db
         .insert(schema.videoFrame)
         .values({
@@ -1149,7 +1098,7 @@ async function persistDetectionOutputs({
           outputName,
           frameIndex,
           atSec: frame.atSec,
-          detections: serializedDetections,
+          detections,
           image: frame.image,
         })
         .onConflictDoUpdate({
@@ -1162,7 +1111,7 @@ async function persistDetectionOutputs({
           ],
           set: {
             assetId: key,
-            detections: serializedDetections,
+            detections,
             image: frame.image,
           },
         });
@@ -1171,7 +1120,6 @@ async function persistDetectionOutputs({
         frameIndex,
         atSec: frame.atSec,
         detectionCount: detections.length,
-        labels: [...new Set(detections.map((detection) => detection.label))],
         maxConfidence:
           detections.length > 0 ? Math.max(...detections.map((detection) => detection.confidence)) : undefined,
       });
@@ -1194,34 +1142,4 @@ function countByLabel(detections: WorkflowDetection[]): Record<string, number> {
     counts[d.label] = (counts[d.label] ?? 0) + 1;
   }
   return counts;
-}
-
-function computeCount(detections: WorkflowDetection[], mode: string): number {
-  if (mode === "total-detections") {
-    return detections.length;
-  }
-
-  if (mode === "unique-tracks") {
-    const tracks = new Set<string>();
-    for (const d of detections) {
-      if (d.trackId) tracks.add(d.trackId);
-    }
-    return tracks.size > 0 ? tracks.size : detections.length;
-  }
-
-  // max-per-frame (default): find the frame with the most detections
-  if (mode === "max-per-frame") {
-    const frameCounts = new Map<number, number>();
-    for (const d of detections) {
-      const frame = d.frameIndex ?? 0;
-      frameCounts.set(frame, (frameCounts.get(frame) ?? 0) + 1);
-    }
-    let max = 0;
-    for (const count of frameCounts.values()) {
-      if (count > max) max = count;
-    }
-    return max;
-  }
-
-  return detections.length;
 }

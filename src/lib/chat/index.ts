@@ -3,8 +3,9 @@ import { env } from "cloudflare:workers";
 import { and, count, desc, eq, getTableColumns, gte, like, lt, max, or } from "drizzle-orm";
 import { z } from "zod";
 
-import { summarizeImage, summarizeVideo } from "#/lib/ai";
+import { describeMedia } from "#/lib/ai";
 import { DAILY_AI_MESSAGE, spendAiRequest } from "#/lib/ai-usage.server";
+import { assetUrl } from "#/lib/assets";
 import type { UiPayload } from "#/lib/chat/ui";
 import { createDatabase, idList, schema } from "#/lib/database";
 import { HttpError, logError } from "#/lib/http.server";
@@ -357,7 +358,7 @@ export function createChatTools(facilityId: string, userId: string) {
             role: attachment.role,
             metadata: attachment.metadata,
             media: metadata.get(attachment.assetId) ?? null,
-            url: `/assets/${encodeURIComponent(attachment.assetId)}`,
+            url: assetUrl(attachment.assetId),
           })),
         })),
         ui: [
@@ -504,7 +505,7 @@ export function createChatTools(facilityId: string, userId: string) {
       const media = (assetId: string) => ({
         assetId,
         ...(metadata.get(assetId) ?? { name: "Unknown asset", type: "application/octet-stream", size: 0 }),
-        url: `/assets/${encodeURIComponent(assetId)}`,
+        url: assetUrl(assetId),
       });
 
       function mediaKind(type: string): "image" | "video" | "unknown" {
@@ -645,15 +646,11 @@ export function createChatTools(facilityId: string, userId: string) {
 
       const object = await env.BUCKET.get(assetId);
       if (!object) throw new HttpError(404, "The media file is missing from storage.");
-      const bytes = await object.arrayBuffer();
+      const bytes = await object.bytes();
       const prompt = `This media belongs to a monitored facility. Answer the user's focused question using only what is visible or audible in the media. Distinguish direct observations from uncertainty.\n\nQuestion: ${question}`;
       const inspectable = asset.type.startsWith("video/") || asset.type.startsWith("image/");
       if (inspectable && !(await spendAiRequest(env.DATABASE, userId))) throw new HttpError(429, DAILY_AI_MESSAGE);
-      const answer = asset.type.startsWith("video/")
-        ? await summarizeVideo(bytes, asset.type, prompt, { maxTokens: 800 })
-        : asset.type.startsWith("image/")
-          ? await summarizeImage(bytes, asset.type, prompt, { maxTokens: 800 })
-          : null;
+      const answer = inspectable ? await describeMedia(bytes, asset.type, prompt, { maxTokens: 800 }) : null;
 
       const inspectionResult = {
         status: answer ? "inspected" : "unsupported",
@@ -665,7 +662,7 @@ export function createChatTools(facilityId: string, userId: string) {
           name: asset.name,
           type: asset.type,
           size: asset.size,
-          url: `/assets/${encodeURIComponent(asset.id)}`,
+          url: assetUrl(asset.id),
         },
       };
 
@@ -678,7 +675,7 @@ export function createChatTools(facilityId: string, userId: string) {
               data: {
                 assetName: asset.name,
                 assetType: asset.type,
-                assetUrl: `/assets/${encodeURIComponent(asset.id)}`,
+                assetUrl: assetUrl(asset.id),
                 status: "inspected",
                 answer,
               },

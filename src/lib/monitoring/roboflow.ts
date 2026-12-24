@@ -1,14 +1,14 @@
 /**
  * Vision model client.
  *
- * Runs a vision workflow on a segment's sampled frames through the serverless
- * REST API (`POST /{workspace}/workflows/{workflow}`), one request per frame.
- * The limits match the former Python container: 4 requests in flight, a 15 s
- * request timeout, 1 retry on 429, 5xx or network errors, a 100 s budget per
- * segment, and a circuit breaker when a whole batch fails.
+ * Runs a vision workflow on a segment's sampled frames through the serverless REST API
+ * (`POST /{workspace}/workflows/{workflow}`), one request per frame. It stops early when a whole batch fails or when the
+ * time budget of the segment runs out.
  */
 
-import type { PluginWorkflowConfig } from "./plugins";
+import { toBase64 } from "#/lib/base64";
+import { isRecord } from "#/lib/json";
+import type { PluginWorkflowConfig } from "#/lib/monitoring/plugins";
 
 export const ROBOFLOW_API_BASE = "https://serverless.roboflow.com";
 export const MAX_CONCURRENCY = 4;
@@ -65,10 +65,6 @@ interface RawDetection {
   class?: string;
   class_id?: number;
   detection_id?: string;
-  time?: number;
-  timestamp?: number;
-  frame_index?: number;
-  frame_id?: number;
   tracker_id?: string;
   track_id?: string;
   [key: string]: unknown;
@@ -144,7 +140,6 @@ export interface RunFrameDetectionOptions {
   source: FrameSource;
   pluginWorkflow: PluginWorkflowConfig;
   apiKey: string;
-  apiBase?: string;
   fetcher?: Fetcher;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
@@ -159,7 +154,6 @@ export async function runFrameObjectDetection(options: RunFrameDetectionOptions)
     source,
     pluginWorkflow,
     apiKey,
-    apiBase = ROBOFLOW_API_BASE,
     // Workers throws "Illegal invocation" when fetch is called as a method of another object.
     fetcher = (input, init) => fetch(input, init),
     now = Date.now,
@@ -185,7 +179,7 @@ export async function runFrameObjectDetection(options: RunFrameDetectionOptions)
     }
     attempted += batch.length;
     const results = await Promise.all(
-      batch.map((frame) => detectFrame(frame, pluginWorkflow, { apiKey, apiBase, fetcher, sleep })),
+      batch.map((frame) => detectFrame(frame, pluginWorkflow, { apiKey, fetcher, sleep })),
     );
     for (const result of results) {
       if ("error" in result) {
@@ -235,7 +229,7 @@ export function hasInferenceBudget(elapsedMs: number): boolean {
 /** Keeps detections at or above `minConfidence`, and only `classFilter` labels when given. */
 export function filterDetections(
   detections: WorkflowDetection[],
-  minConfidence = 0.4,
+  minConfidence: number,
   classFilter?: string[],
 ): WorkflowDetection[] {
   const allowed = classFilter?.length ? new Set(classFilter.map((label) => label.toLowerCase())) : null;
@@ -244,7 +238,7 @@ export function filterDetections(
 
 export function filterDetectionResult(
   result: VideoDetectionResult,
-  minConfidence?: number,
+  minConfidence: number,
   classFilter?: string[],
 ): VideoDetectionResult {
   const detectionOutputs = result.detectionOutputs.map((frame) => ({
@@ -261,7 +255,7 @@ export function filterDetectionResult(
 async function detectFrame(
   frame: SourceFrame,
   workflow: PluginWorkflowConfig,
-  options: { apiKey: string; apiBase: string; fetcher: Fetcher; sleep: (ms: number) => Promise<void> },
+  options: { apiKey: string; fetcher: Fetcher; sleep: (ms: number) => Promise<void> },
 ): Promise<DetectionFrame | { error: string }> {
   let bytes: Uint8Array;
   try {
@@ -269,7 +263,7 @@ async function detectFrame(
   } catch (error) {
     return { error: error instanceof Error ? error.message : String(error) };
   }
-  const url = `${options.apiBase.replace(/\/$/, "")}/${workflow.workspaceName}/workflows/${workflow.workflowId}`;
+  const url = `${ROBOFLOW_API_BASE}/${workflow.workspaceName}/workflows/${workflow.workflowId}`;
   const body = JSON.stringify({
     api_key: options.apiKey,
     inputs: { [workflow.inputName]: { type: "base64", value: toBase64(bytes) } },
@@ -341,11 +335,9 @@ export function parseFrameResponse(
   }
 
   const resolvedImage = image ?? fallbackImage;
-  // Each request is one frame, so the frame's own index and time always apply.
   const detections = raw
     .map((prediction) => toDetection(prediction, frame, resolvedImage))
-    .filter((d): d is WorkflowDetection => d !== null)
-    .map((d) => ({ ...d, frameIndex: frame.frameIndex, atSec: frame.atSec }));
+    .filter((d): d is WorkflowDetection => d !== null);
   return { detections, image: resolvedImage };
 }
 
@@ -367,14 +359,6 @@ export function jpegSize(bytes: Uint8Array): { width: number; height: number } {
   return { width: 0, height: 0 };
 }
 
-function toBase64(bytes: Uint8Array): string {
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  }
-  return btoa(binary);
-}
-
 function extractDetections(value: unknown): RawDetection[] {
   if (Array.isArray(value)) return value.filter(isRecord) as RawDetection[];
   if (!isRecord(value)) return [];
@@ -391,15 +375,11 @@ function extractDetections(value: unknown): RawDetection[] {
   return [];
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object";
-}
-
 /** Normalize a raw vision model prediction into our shared detection shape. */
 function toDetection(
   p: RawDetection,
-  fallback: { frameIndex?: number; atSec?: number },
-  imageMeta?: WorkflowDetection["image"],
+  frame: { frameIndex: number; atSec: number },
+  image: WorkflowDetection["image"],
 ): WorkflowDetection | null {
   if (typeof p.confidence !== "number") return null;
 
@@ -433,16 +413,12 @@ function toDetection(
     label,
     confidence,
     box,
-    atSec: typeof p.time === "number" ? p.time : typeof p.timestamp === "number" ? p.timestamp : fallback.atSec,
-    frameIndex:
-      typeof p.frame_index === "number"
-        ? p.frame_index
-        : typeof p.frame_id === "number"
-          ? p.frame_id
-          : fallback.frameIndex,
+    // Each request is one frame, so its own index and time always apply.
+    atSec: frame.atSec,
+    frameIndex: frame.frameIndex,
     trackId: typeof p.tracker_id === "string" ? p.tracker_id : typeof p.track_id === "string" ? p.track_id : undefined,
     classId: typeof p.class_id === "number" ? p.class_id : undefined,
     prediction: rawLocal,
-    image: imageMeta,
+    image,
   };
 }

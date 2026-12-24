@@ -2,8 +2,7 @@ export interface StoredDetectionRef {
   assetId: string;
   frameIndex: number;
   atSec: number;
-  detectionCount?: number;
-  labels?: string[];
+  detectionCount: number;
   maxConfidence?: number;
 }
 
@@ -29,7 +28,7 @@ function selectAnalysisContextFrame(frames: StoredDetectionRef[]): StoredDetecti
   const middleFrame = (ordered[0].frameIndex + ordered[ordered.length - 1].frameIndex) / 2;
   return [...ordered].sort(
     (left, right) =>
-      (right.detectionCount ?? 0) - (left.detectionCount ?? 0) ||
+      right.detectionCount - left.detectionCount ||
       (right.maxConfidence ?? 0) - (left.maxConfidence ?? 0) ||
       Math.abs(left.frameIndex - middleFrame) - Math.abs(right.frameIndex - middleFrame),
   )[0];
@@ -62,19 +61,6 @@ export function selectRepresentativeFrames(
     score.count += 1;
     score.confidence = Math.max(score.confidence, detection.confidence);
     scoreByFrame.set(detection.frameIndex, score);
-  }
-
-  // Workflow retries created before attachment support may not preserve every
-  // aggregate detection/frame association. The lightweight persisted-output
-  // summary still tells us which annotated frames contain relevant boxes.
-  for (const frame of frames) {
-    if (scoreByFrame.has(frame.frameIndex) || !frame.detectionCount) continue;
-    const frameLabels = new Set((frame.labels ?? []).map((label) => label.toLowerCase()));
-    if (labels.size > 0 && ![...labels].some((label) => frameLabels.has(label))) continue;
-    scoreByFrame.set(frame.frameIndex, {
-      count: frame.detectionCount,
-      confidence: frame.maxConfidence ?? 0,
-    });
   }
 
   const candidates = frames.filter((frame) => scoreByFrame.has(frame.frameIndex));

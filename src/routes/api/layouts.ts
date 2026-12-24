@@ -43,7 +43,11 @@ export const Route = createFileRoute("/api/layouts")({
             height: dimension(formData.get("canvasHeight"), 700),
           };
           if (!(await spendAiRequest(env.DATABASE, access.userId))) throw new HttpError(429, DAILY_AI_MESSAGE);
-          const result = await generateFacilityLayoutFromImage(await image.arrayBuffer(), image.type, canvas);
+          const result = await generateFacilityLayoutFromImage(
+            new Uint8Array(await image.arrayBuffer()),
+            image.type,
+            canvas,
+          );
           return Response.json(parseLayout(result, canvas));
         } catch (error) {
           return errorResponse(

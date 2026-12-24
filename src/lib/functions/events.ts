@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
 import { and, asc, desc, eq, inArray, lt } from "drizzle-orm";
 
+import { assetUrl } from "#/lib/assets";
 import { createDatabase, idList, schema } from "#/lib/database";
 import { requireFacilityAccess } from "#/lib/functions/access";
 import { handleErrors } from "#/lib/functions/middleware";
@@ -105,7 +106,7 @@ async function attachEventAttachments(
       role: row.role as EventAttachmentRole,
       sortOrder: row.sortOrder,
       metadata: row.metadata,
-      url: `/assets/${encodeURIComponent(row.assetId)}`,
+      url: assetUrl(row.assetId),
     });
     byEvent.set(row.eventId, list);
   }

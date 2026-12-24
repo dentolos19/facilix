@@ -8,10 +8,8 @@
 
 // ─── Catalog types ────────────────────────────────────────────────────────
 
-export type PluginProvider = "vision";
 export type PluginKind = "segment-understanding" | "workflow-object-detection";
 export type PluginCategory = "security" | "compliance" | "operations" | "hygiene" | "safety";
-export type PluginTrigger = { mode: "segment"; intervalSec?: number };
 
 export interface PluginWorkflowConfig {
   workspaceName: string;
@@ -31,7 +29,6 @@ interface PluginBase {
   name: string;
   description: string;
   category: PluginCategory;
-  provider: PluginProvider;
   workflow: PluginWorkflowConfig;
   watchFor: string[];
   alertsWhen: string[];
@@ -45,9 +42,8 @@ interface PluginBase {
 
 export interface SegmentUnderstandingPlugin extends PluginBase {
   kind: "segment-understanding";
-  usesVisionLanguage: true;
   defaultPrompt: string;
-  defaultAlerts: SceneAlertRule[];
+  defaultAlerts: SceneMatchAlertRule[];
 }
 
 export interface WorkflowObjectDetectionPlugin extends PluginBase {
@@ -72,15 +68,8 @@ export interface CountThresholdAlertRule {
   severity: AlertSeverity;
 }
 
-export interface ObjectEntersAlertRule {
-  kind: "object-enters";
-  enabled: boolean;
-  labels?: string[];
-  severity: AlertSeverity;
-}
-
-export interface ObjectLeavesAlertRule {
-  kind: "object-leaves";
+interface ObjectTransitionAlertRule {
+  kind: "object-enters" | "object-leaves";
   enabled: boolean;
   labels?: string[];
   severity: AlertSeverity;
@@ -93,9 +82,8 @@ export interface SceneMatchAlertRule {
   severity: AlertSeverity;
 }
 
-export type DetectionAlertRule = CountThresholdAlertRule | ObjectEntersAlertRule | ObjectLeavesAlertRule;
-export type SceneAlertRule = SceneMatchAlertRule;
-export type AlertRule = DetectionAlertRule | SceneAlertRule;
+export type DetectionAlertRule = CountThresholdAlertRule | ObjectTransitionAlertRule;
+export type AlertRule = DetectionAlertRule | SceneMatchAlertRule;
 
 // ─── Per-camera configuration ─────────────────────────────────────────────
 
@@ -106,7 +94,6 @@ interface DevicePluginConfigBase<K extends PluginKind> {
   enabled: boolean;
   minConfidence: number;
   classes?: string[];
-  trigger?: PluginTrigger;
   cooldownSec?: number;
   evidence: PluginEvidenceConfig;
 }
@@ -114,7 +101,7 @@ interface DevicePluginConfigBase<K extends PluginKind> {
 export interface SegmentAnalysisDeviceConfig extends DevicePluginConfigBase<"segment-understanding"> {
   prompt: string;
   severity: AlertSeverity;
-  alerts: SceneAlertRule[];
+  alerts: SceneMatchAlertRule[];
 }
 
 export interface WorkflowObjectDetectionDeviceConfig extends DevicePluginConfigBase<"workflow-object-detection"> {
@@ -136,7 +123,6 @@ export type ResolvedPlugin =
     };
 
 export interface WorkflowExecutionGroup {
-  key: string;
   workflow: PluginWorkflowConfig;
   plugins: ResolvedPlugin[];
   minConfidence: number;
@@ -203,7 +189,6 @@ export const PLUGINS: Plugin[] = [
     description: "Protect sensitive areas by alerting when a person enters or remains visible in the camera view.",
     category: "security",
     kind: "workflow-object-detection",
-    provider: "vision",
     workflow: DEFAULT_OBJECT_DETECTION_WORKFLOW,
     watchFor: ["People entering the monitored area", "Unexpected occupancy"],
     alertsWhen: ["A person appears", "The configured occupancy limit is reached"],
@@ -231,9 +216,7 @@ export const PLUGINS: Plugin[] = [
     description: "Review food-operation footage for visible missing or incorrectly worn protective equipment.",
     category: "compliance",
     kind: "segment-understanding",
-    provider: "vision",
     workflow: DEFAULT_OBJECT_DETECTION_WORKFLOW,
-    usesVisionLanguage: true,
     watchFor: ["Hairnets and hair covering", "Face masks", "Required protective clothing"],
     alertsWhen: ["Required PPE is visibly missing or worn incorrectly"],
     recommendedFor: ["PPE checkpoints", "Food operations", "Tenant production areas"],
@@ -264,7 +247,6 @@ export const PLUGINS: Plugin[] = [
     description: "Track vehicle arrivals, departures, occupancy, and congestion at a loading bay.",
     category: "operations",
     kind: "workflow-object-detection",
-    provider: "vision",
     workflow: VEHICLE_DETECTION_WORKFLOW,
     watchFor: ["Vehicle arrivals and departures", "Bay occupancy", "Multiple waiting vehicles"],
     alertsWhen: ["A vehicle arrives or leaves", "More than one vehicle is present"],
@@ -293,9 +275,7 @@ export const PLUGINS: Plugin[] = [
     description: "Review food-sensitive areas for visible pests, spills, standing water, and waste risks.",
     category: "hygiene",
     kind: "segment-understanding",
-    provider: "vision",
     workflow: DEFAULT_OBJECT_DETECTION_WORKFLOW,
-    usesVisionLanguage: true,
     watchFor: ["Rodents and visible pests", "Spills or standing water", "Exposed or accumulated waste"],
     alertsWhen: ["A visible hygiene risk is present"],
     recommendedFor: ["Food operations", "Waste holding areas", "Loading bays"],
@@ -326,9 +306,7 @@ export const PLUGINS: Plugin[] = [
     description: "Review operational areas for falls, blocked exits, unsafe crowding, and vehicle proximity.",
     category: "safety",
     kind: "segment-understanding",
-    provider: "vision",
     workflow: DEFAULT_OBJECT_DETECTION_WORKFLOW,
-    usesVisionLanguage: true,
     watchFor: ["A fallen person", "Blocked emergency access", "Unsafe person and vehicle proximity"],
     alertsWhen: ["An immediate, visible safety hazard is present"],
     recommendedFor: ["Loading bays", "Parking", "Production corridors"],
@@ -454,7 +432,6 @@ function normalizeOne(raw: unknown): DevicePluginConfig | null {
     enabled: value.enabled === true,
     minConfidence: normalizeConfidence(value.minConfidence, defaults.minConfidence),
     classes: normalizeStringArray(value.classes) ?? defaults.classes,
-    trigger: normalizeTrigger(value.trigger),
     cooldownSec: normalizeCooldown(value.cooldownSec) ?? defaults.cooldownSec,
     evidence: normalizeEvidence(value.evidence, plugin.defaultEvidence),
   };
@@ -537,16 +514,6 @@ function normalizeCooldown(value: unknown): number | undefined {
   return Number.isFinite(number) && number >= 0 ? number : undefined;
 }
 
-function normalizeTrigger(value: unknown): PluginTrigger | undefined {
-  if (!value || typeof value !== "object") return undefined;
-  const trigger = value as Record<string, unknown>;
-  if (trigger.mode !== "segment") return undefined;
-  return {
-    mode: "segment",
-    intervalSec: typeof trigger.intervalSec === "number" ? trigger.intervalSec : undefined,
-  };
-}
-
 function normalizeSeverity(value: unknown): AlertSeverity {
   return value === "info" || value === "warn" || value === "error" ? value : "warn";
 }
@@ -615,7 +582,6 @@ export function groupPluginsByWorkflow(plugins: ResolvedPlugin[]): WorkflowExecu
       continue;
     }
     grouped.set(key, {
-      key,
       workflow: resolved.plugin.workflow,
       plugins: [resolved],
       minConfidence: resolved.config.minConfidence,
@@ -644,63 +610,4 @@ export function filterDetectionsForPlugin<T extends { label: string; confidence:
     (detection) =>
       detection.confidence >= config.minConfidence && (!labels || labels.has(detection.label.toLowerCase())),
   );
-}
-
-// ─── Rule evaluation ──────────────────────────────────────────────────────
-
-export type ThresholdResult = {
-  exceeded: boolean;
-  count: number;
-  threshold: number;
-  operator: string;
-  thresholdMode: string;
-};
-
-export function evaluateCountThreshold(countValue: number, rule: CountThresholdAlertRule): ThresholdResult {
-  const { threshold, operator, thresholdMode } = rule;
-  let exceeded = false;
-  switch (operator) {
-    case "gt":
-      exceeded = countValue > threshold;
-      break;
-    case "gte":
-      exceeded = countValue >= threshold;
-      break;
-    case "lt":
-      exceeded = countValue < threshold;
-      break;
-    case "lte":
-      exceeded = countValue <= threshold;
-      break;
-    case "eq":
-      exceeded = countValue === threshold;
-      break;
-  }
-  return { exceeded, count: countValue, threshold, operator, thresholdMode };
-}
-
-export function evaluateTransition(
-  currentCount: number,
-  previousCount: number | null,
-  kind: "object-enters" | "object-leaves",
-): boolean {
-  if (previousCount === null) return false;
-  if (kind === "object-enters") return previousCount === 0 && currentCount > 0;
-  return previousCount > 0 && currentCount === 0;
-}
-
-export function countByLabelFilter(detections: Array<{ label: string }>, labels?: string[]): number {
-  if (!labels || labels.length === 0) return detections.length;
-  const labelSet = new Set(labels.map((label) => label.toLowerCase()));
-  let count = 0;
-  for (const detection of detections) {
-    if (labelSet.has(detection.label.toLowerCase())) count += 1;
-  }
-  return count;
-}
-
-export function isCooldownElapsed(lastEmittedAt: string | undefined, cooldownSec: number, now: Date): boolean {
-  const previousTime = Date.parse(lastEmittedAt ?? "");
-  if (!Number.isFinite(previousTime)) return true;
-  return now.getTime() - previousTime >= Math.max(0, cooldownSec) * 1000;
 }
