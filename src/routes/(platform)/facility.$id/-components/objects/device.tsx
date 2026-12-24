@@ -8,15 +8,15 @@ import { ModelPart } from "./model-part";
 
 interface DeviceProps {
   device: DevicePlacement;
-  onSelect?: (id: string) => void;
-  selected?: boolean;
-  onPointerOver?: (id: string) => void;
-  onPointerMove?: (event: { clientX: number; clientY: number }) => void;
-  onPointerOut?: () => void;
+  onSelect: (id: string) => void;
+  selected: boolean;
+  onPointerOver: () => void;
+  onPointerMove: (event: { clientX: number; clientY: number }) => void;
+  onPointerOut: () => void;
 }
 
 export function Device({ device, onSelect, selected, onPointerOver, onPointerMove, onPointerOut }: DeviceProps) {
-  const color = device.iconColor || "#10b981";
+  const color = device.iconColor;
   const isCCTV = device.type === "CCTV";
   const isSensor = device.type === "Sensor";
   const markerColor =
@@ -31,19 +31,19 @@ export function Device({ device, onSelect, selected, onPointerOver, onPointerMov
       position={[device.position.x, 0, device.position.z]}
       onClick={(event) => {
         event.stopPropagation();
-        onSelect?.(device.id);
+        onSelect(device.id);
       }}
       onPointerMove={(event) => {
         event.stopPropagation();
-        onPointerMove?.({ clientX: event.nativeEvent.clientX, clientY: event.nativeEvent.clientY });
+        onPointerMove({ clientX: event.nativeEvent.clientX, clientY: event.nativeEvent.clientY });
       }}
       onPointerOut={(event) => {
         event.stopPropagation();
-        onPointerOut?.();
+        onPointerOut();
       }}
       onPointerOver={(event) => {
         event.stopPropagation();
-        onPointerOver?.(device.id);
+        onPointerOver();
       }}
     >
       <mesh castShadow position={[0, device.position.y / 2, 0]}>

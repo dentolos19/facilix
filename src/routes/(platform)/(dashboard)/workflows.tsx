@@ -1,5 +1,3 @@
-"use client";
-
 import { createFileRoute } from "@tanstack/react-router";
 import { CircleCheckIcon, Loader2Icon, OctagonXIcon, RefreshCwIcon, WorkflowIcon } from "lucide-react";
 import { startTransition, useCallback, useEffect, useRef, useState } from "react";

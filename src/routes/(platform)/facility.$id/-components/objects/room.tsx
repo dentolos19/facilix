@@ -1,4 +1,4 @@
-import type { RoomDescriptor, WallSegment } from "../../-helpers/scene-geometry";
+import { FLOOR_THICKNESS, type RoomDescriptor, WALL_THICKNESS, type WallSegment } from "../../-helpers/scene-geometry";
 import { ModelPart } from "./model-part";
 
 const LIGHT_FLOOR_COLORS: Record<RoomDescriptor["zoneType"], string> = {
@@ -32,6 +32,8 @@ const DARK_FLOOR_COLORS: Record<RoomDescriptor["zoneType"], string> = {
 };
 
 function Wall({ segment, isDark }: { segment: WallSegment; isDark: boolean }) {
+  if (segment.type === "door") return null;
+
   const isHorizontal = segment.start.z === segment.end.z;
   const length = isHorizontal ? Math.abs(segment.end.x - segment.start.x) : Math.abs(segment.end.z - segment.start.z);
   if (length < 0.02) return null;
@@ -41,16 +43,14 @@ function Wall({ segment, isDark }: { segment: WallSegment; isDark: boolean }) {
   const y = segment.bottomY + segment.height / 2;
   const rotation: [number, number, number] = isHorizontal ? [0, 0, 0] : [0, Math.PI / 2, 0];
 
-  if (segment.type === "wall" || segment.type === "wallAboveOpening") {
+  if (segment.type === "wall") {
     return (
       <mesh castShadow position={[centerX, y, centerZ]} receiveShadow rotation={rotation}>
-        <boxGeometry args={[length, segment.height, segment.thickness]} />
+        <boxGeometry args={[length, segment.height, WALL_THICKNESS]} />
         <meshStandardMaterial color={isDark ? "#3f3f46" : "#e4e4e7"} roughness={0.72} />
       </mesh>
     );
   }
-
-  if (segment.type !== "windowOpening") return null;
 
   const frameColor = isDark ? "#71717a" : "#f4f4f5";
   return (
@@ -111,42 +111,38 @@ function Wall({ segment, isDark }: { segment: WallSegment; isDark: boolean }) {
 
 interface RoomProps {
   room: RoomDescriptor;
-  onSelectRoom?: (id: string) => void;
-  selected?: boolean;
+  onSelect: (id: string) => void;
+  selected: boolean;
   isDark: boolean;
-  onPointerOver?: (id: string) => void;
-  onPointerMove?: (event: { clientX: number; clientY: number }) => void;
-  onPointerOut?: () => void;
+  onPointerOver: () => void;
+  onPointerMove: (event: { clientX: number; clientY: number }) => void;
+  onPointerOut: () => void;
 }
 
-export function Room({ room, onSelectRoom, selected, isDark, onPointerOver, onPointerMove, onPointerOut }: RoomProps) {
+export function Room({ room, onSelect, selected, isDark, onPointerOver, onPointerMove, onPointerOut }: RoomProps) {
   return (
     <group>
       <mesh
-        position={[
-          room.rect.x + room.rect.width / 2,
-          room.floor.y + room.floor.thickness / 2,
-          room.rect.z + room.rect.depth / 2,
-        ]}
+        position={[room.rect.x + room.rect.width / 2, FLOOR_THICKNESS / 2, room.rect.z + room.rect.depth / 2]}
         onClick={(event) => {
           event.stopPropagation();
-          onSelectRoom?.(room.id);
+          onSelect(room.id);
         }}
         onPointerMove={(event) => {
           event.stopPropagation();
-          onPointerMove?.({ clientX: event.nativeEvent.clientX, clientY: event.nativeEvent.clientY });
+          onPointerMove({ clientX: event.nativeEvent.clientX, clientY: event.nativeEvent.clientY });
         }}
         onPointerOut={(event) => {
           event.stopPropagation();
-          onPointerOut?.();
+          onPointerOut();
         }}
         onPointerOver={(event) => {
           event.stopPropagation();
-          onPointerOver?.(room.id);
+          onPointerOver();
         }}
         receiveShadow
       >
-        <boxGeometry args={[room.rect.width, room.floor.thickness, room.rect.depth]} />
+        <boxGeometry args={[room.rect.width, FLOOR_THICKNESS, room.rect.depth]} />
         <meshStandardMaterial
           color={isDark ? DARK_FLOOR_COLORS[room.zoneType] : LIGHT_FLOOR_COLORS[room.zoneType]}
           metalness={room.zoneType === "factory-floor" || room.zoneType === "server-room" ? 0.12 : 0.02}
@@ -160,11 +156,7 @@ export function Room({ room, onSelectRoom, selected, isDark, onPointerOver, onPo
 
       {selected && (
         <mesh
-          position={[
-            room.rect.x + room.rect.width / 2,
-            room.floor.y + room.floor.thickness + 0.005,
-            room.rect.z + room.rect.depth / 2,
-          ]}
+          position={[room.rect.x + room.rect.width / 2, FLOOR_THICKNESS + 0.005, room.rect.z + room.rect.depth / 2]}
         >
           <boxGeometry args={[room.rect.width, 0.01, room.rect.depth]} />
           <meshStandardMaterial color="#3b82f6" transparent opacity={0.3} depthWrite={false} />

@@ -1,5 +1,3 @@
-"use client";
-
 import { createFileRoute, useHydrated, useNavigate } from "@tanstack/react-router";
 import { LogOutIcon } from "lucide-react";
 import { useTheme } from "next-themes";

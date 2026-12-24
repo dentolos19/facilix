@@ -600,13 +600,11 @@ function FacilityPage({ facilityId }: { facilityId: string }) {
           }
         >
           <Facility3DView
-            facilityId={facilityId}
             isDark={resolvedTheme === "dark"}
             onHoverItem={hoverItem}
             onHoverMove={hoverMove}
             onSelectItem={selectOnMap}
             placedItems={items}
-            readOnly
             selectedItemId={selectedId}
           />
         </Suspense>

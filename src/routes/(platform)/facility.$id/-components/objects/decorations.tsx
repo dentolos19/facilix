@@ -1,6 +1,6 @@
 import type { ComponentType } from "react";
 
-import type { DecorationItem } from "../../-helpers/scene-geometry";
+import type { DecorationItem, DecorationKind } from "../../-helpers/scene-geometry";
 import { Barrel } from "./barrel";
 import { Cabinet } from "./cabinet";
 import { Chair } from "./chair";
@@ -21,7 +21,7 @@ import { Table } from "./table";
 import { Vehicle } from "./vehicle";
 import { WasteBin } from "./waste-bin";
 
-const DECORATION_COMPONENTS: Record<string, ComponentType> = {
+const DECORATION_COMPONENTS: Record<DecorationKind, ComponentType> = {
   barrel: Barrel,
   cabinet: Cabinet,
   chair: Chair,
@@ -46,14 +46,9 @@ const DECORATION_COMPONENTS: Record<string, ComponentType> = {
 
 function DecorationObject({ item }: { item: DecorationItem }) {
   const ObjectComponent = DECORATION_COMPONENTS[item.kind];
-  if (!ObjectComponent) return null;
 
   return (
-    <group
-      position={[item.position.x, item.position.y, item.position.z]}
-      rotation={[0, item.rotation, 0]}
-      scale={item.scale}
-    >
+    <group position={[item.position.x, 0, item.position.z]} rotation={[0, item.rotation, 0]} scale={item.scale}>
       <ObjectComponent />
     </group>
   );

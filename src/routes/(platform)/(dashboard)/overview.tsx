@@ -1,5 +1,3 @@
-"use client";
-
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Building2Icon, HeartPulseIcon, MonitorCheckIcon, TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";

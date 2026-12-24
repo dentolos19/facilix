@@ -1,5 +1,3 @@
-"use client";
-
 import { OrbitControls } from "@react-three/drei";
 import { Canvas, useThree } from "@react-three/fiber";
 import { CuboidIcon } from "lucide-react";
@@ -8,13 +6,13 @@ import { Object3D } from "three";
 
 import type { PlacedItem } from "#/lib/placed-items";
 
-import { buildSceneDescriptor } from "../-helpers/scene-geometry";
+import { buildSceneDescriptor, type Rect } from "../-helpers/scene-geometry";
 import { Decorations } from "./objects/decorations";
 import { Device } from "./objects/device";
 import { Ground } from "./objects/ground";
 import { Room } from "./objects/room";
 
-function CameraSetup({ bounds }: { bounds: { x: number; z: number; width: number; depth: number } }) {
+function CameraSetup({ bounds }: { bounds: Rect }) {
   const get = useThree((state) => state.get);
   const centerX = bounds.x + bounds.width / 2;
   const centerZ = bounds.z + bounds.depth / 2;
@@ -42,13 +40,7 @@ function ThemeBackground({ isDark }: { isDark: boolean }) {
   return null;
 }
 
-function Lighting({
-  bounds,
-  isDark,
-}: {
-  bounds: { x: number; z: number; width: number; depth: number };
-  isDark: boolean;
-}) {
+function Lighting({ bounds, isDark }: { bounds: Rect; isDark: boolean }) {
   const scene = useThree((state) => state.scene);
   const target = useMemo(() => new Object3D(), []);
   const centerX = bounds.x + bounds.width / 2;
@@ -98,28 +90,24 @@ function Lighting({
   );
 }
 
-interface SceneContentProps {
+interface Facility3DViewProps {
   placedItems: PlacedItem[];
-  facilityId: string;
   selectedItemId: string | null;
   onSelectItem: (id: string | null) => void;
   onHoverItem: (id: string | null) => void;
   onHoverMove: (x: number, y: number) => void;
   isDark: boolean;
-  readOnly: boolean;
 }
 
 function SceneContent({
   placedItems,
-  facilityId,
   selectedItemId,
   onSelectItem,
   onHoverItem,
   onHoverMove,
   isDark,
-  readOnly,
-}: SceneContentProps) {
-  const descriptor = useMemo(() => buildSceneDescriptor(placedItems, facilityId), [placedItems, facilityId]);
+}: Facility3DViewProps) {
+  const descriptor = useMemo(() => buildSceneDescriptor(placedItems), [placedItems]);
   const camera = useMemo(() => {
     const bounds = descriptor.bounds;
     return {
@@ -142,7 +130,7 @@ function SceneContent({
           onPointerMove={(event) => onHoverMove(event.clientX, event.clientY)}
           onPointerOut={() => onHoverItem(null)}
           onPointerOver={() => onHoverItem(room.id)}
-          onSelectRoom={readOnly ? (id) => onSelectItem(id) : undefined}
+          onSelect={onSelectItem}
           room={room}
           selected={selectedItemId === room.id}
         />
@@ -182,76 +170,35 @@ function SceneLoading() {
   );
 }
 
-interface ErrorBoundaryState {
-  error: Error | null;
+function SceneError({ children }: { children: string }) {
+  return (
+    <div className="flex h-full w-full flex-col items-center justify-center gap-3">
+      <CuboidIcon className="size-8 text-muted-foreground/40" />
+      <span className="text-xs text-muted-foreground">{children}</span>
+    </div>
+  );
 }
 
-class SceneErrorBoundary extends Component<{ children: ReactNode; fallback?: ReactNode }, ErrorBoundaryState> {
-  constructor(props: { children: ReactNode; fallback?: ReactNode }) {
-    super(props);
-    this.state = { error: null };
-  }
+class SceneErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
+  state = { hasError: false };
 
-  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
-    return { error };
+  static getDerivedStateFromError() {
+    return { hasError: true };
   }
 
   render() {
-    if (this.state.error) {
-      return (
-        this.props.fallback ?? (
-          <div className="flex h-full w-full items-center justify-center">
-            <span className="text-xs text-muted-foreground">Failed to render 3D view.</span>
-          </div>
-        )
-      );
-    }
-    return this.props.children;
+    return this.state.hasError ? <SceneError>3D view failed to load.</SceneError> : this.props.children;
   }
 }
 
-export interface Facility3DViewProps {
-  placedItems: PlacedItem[];
-  facilityId: string;
-  selectedItemId: string | null;
-  onSelectItem: (id: string | null) => void;
-  onHoverItem: (id: string | null) => void;
-  onHoverMove: (x: number, y: number) => void;
-  isDark: boolean;
-  readOnly?: boolean;
-}
-
-export function Facility3DView({
-  placedItems,
-  facilityId,
-  selectedItemId,
-  onSelectItem,
-  onHoverItem,
-  onHoverMove,
-  isDark,
-  readOnly = false,
-}: Facility3DViewProps) {
+export function Facility3DView(props: Facility3DViewProps) {
   const [webglError, setWebglError] = useState(false);
 
-  if (webglError) {
-    return (
-      <div className="flex h-full w-full flex-col items-center justify-center gap-3">
-        <CuboidIcon className="size-8 text-muted-foreground/40" />
-        <span className="text-xs text-muted-foreground">WebGL is not available in this browser.</span>
-      </div>
-    );
-  }
+  if (webglError) return <SceneError>WebGL is not available in this browser.</SceneError>;
 
   return (
     <div className="h-full w-full">
-      <SceneErrorBoundary
-        fallback={
-          <div className="flex h-full w-full flex-col items-center justify-center gap-3">
-            <CuboidIcon className="size-8 text-muted-foreground/40" />
-            <span className="text-xs text-muted-foreground">3D view failed to load.</span>
-          </div>
-        }
-      >
+      <SceneErrorBoundary>
         <Suspense fallback={<SceneLoading />}>
           <Canvas
             camera={{ fov: 42, near: 0.1, far: 250 }}
@@ -271,20 +218,11 @@ export function Facility3DView({
               });
             }}
             onPointerMissed={() => {
-              onSelectItem(null);
-              onHoverItem(null);
+              props.onSelectItem(null);
+              props.onHoverItem(null);
             }}
           >
-            <SceneContent
-              facilityId={facilityId}
-              isDark={isDark}
-              onHoverItem={onHoverItem}
-              onHoverMove={onHoverMove}
-              onSelectItem={onSelectItem}
-              placedItems={placedItems}
-              readOnly={readOnly}
-              selectedItemId={selectedItemId}
-            />
+            <SceneContent {...props} />
           </Canvas>
         </Suspense>
       </SceneErrorBoundary>
