@@ -15,7 +15,7 @@ Facilix is a smart facility monitoring platform for a food factory, combining a 
 ## Rules
 
 - Declare Worker bindings and secrets in [`alchemy.run.ts`](alchemy.run.ts), list each secret in `.env.template`, and add it to the `dev` and `prod` environments of the Facilix Infisical project. Never rename a production resource, and never give the app the name of a live Worker. See [0002](docs/decisions/0002-alchemy-and-infisical.md).
-- Define the database schema in [`src/lib/database/schema.ts`](src/lib/database/schema.ts) and generate migrations with `bun scripts/generate.ts --name <change>`, not with drizzle-kit itself. See [Database](docs/guides/development.md#database).
+- Define the database schema in [`src/lib/database/schema.ts`](src/lib/database/schema.ts) and generate migrations with `just generate --name <change>`, not with drizzle-kit itself. See [Database](docs/guides/development.md#database).
 - Check membership on the server for every facility, device, and asset, with the helpers in [`src/lib/functions/access.ts`](src/lib/functions/access.ts), and give every server function the `handleErrors` middleware. See [Access, Errors, and Limits](docs/guides/development.md#access-errors-and-limits).
 - Never delete the videos and frames under `samples/` in R2, since every facility shares them. See [0003](docs/decisions/0003-cloudflare-media-services.md).
 - Pushing to `main` deploys production. See [Deployment](docs/guides/deployment.md).

@@ -30,8 +30,8 @@ CCTV footage runs through outcome-oriented intelligence plugins backed by vision
 
 ### Prerequisites
 
-- [Bun](https://bun.sh) 1.4 or newer
-- [Node.js](https://nodejs.org) 22.18 or newer
+- [Bun](https://bun.sh) 1.5 or newer
+- [Node.js](https://nodejs.org) 22.23 or newer
 - [Just](https://just.systems)
 - [ffmpeg](https://ffmpeg.org) to prepare the sample videos
 - [Git LFS](https://git-lfs.com) for the sample videos
