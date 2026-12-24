@@ -16,7 +16,7 @@ import {
   getPlugin,
   type Plugin,
   PLUGINS,
-  type SceneAlertRule,
+  type SceneMatchAlertRule,
   type SegmentAnalysisDeviceConfig,
   type ThresholdMode,
   type WorkflowObjectDetectionDeviceConfig,
@@ -296,7 +296,7 @@ function SceneRules({
   onChange: (next: DevicePluginConfig) => void;
 }) {
   const [isAdding, setIsAdding] = useState(false);
-  const update = (index: number, patch: Partial<SceneAlertRule>) =>
+  const update = (index: number, patch: Partial<SceneMatchAlertRule>) =>
     onChange({ ...config, alerts: config.alerts.map((rule, i) => (i === index ? { ...rule, ...patch } : rule)) });
 
   return (

@@ -13,8 +13,8 @@ export interface CanvasEditorHandle {
 }
 
 export interface CanvasEditorProps {
-  ref?: Ref<CanvasEditorHandle>;
-  readOnly?: boolean;
+  ref: Ref<CanvasEditorHandle>;
+  readOnly: boolean;
   placedItems: PlacedItem[];
   selectedItemId: string | null;
   /** Every item selected with the marquee or Shift, which Delete and dragging act on. */

@@ -1,9 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 
-const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
-
-export { useIsomorphicLayoutEffect };
-
 /**
  * Lightweight ResizeObserver hook that fires on mount and on every resize.
  * Keeps the Konva Stage dimensions in sync with the panel.
@@ -18,7 +14,7 @@ export function useResizeObserver(
     callbackRef.current = onResize;
   }, [onResize]);
 
-  useIsomorphicLayoutEffect(() => {
+  useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
 

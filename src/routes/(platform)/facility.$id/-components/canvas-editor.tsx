@@ -19,11 +19,11 @@ import { Button } from "#/components/ui/button";
 import { formatCount } from "#/lib/format";
 import { isMonitored } from "#/lib/monitoring/health";
 import { PLACEABLE_ITEMS } from "#/lib/placeable-items";
-import { DEFAULT_ICON_SHAPES, type PlacedItem, type PlacedItemType } from "#/lib/placed-items";
+import { DEFAULT_ICON_SHAPES, type IconShape, type PlacedItem, type PlacedItemType } from "#/lib/placed-items";
 import { cn } from "#/lib/utils";
 
 import { STROKE_COLORS } from "../-helpers/constants";
-import { useIsomorphicLayoutEffect, useResizeObserver } from "../-helpers/hooks";
+import { useResizeObserver } from "../-helpers/hooks";
 import { DEVICE_NAME_WIDTH, visibleNames, ZONE_NAME_GAP } from "../-helpers/map-names";
 import type { CanvasEditorProps } from "../-helpers/types";
 import { type CanvasColors, darkenHex, getCanvasColors, hexToRgba, lightenHex } from "../-helpers/utils";
@@ -52,7 +52,7 @@ function hitTest(item: PlacedItem, r: { x: number; y: number; width: number; hei
   return cx >= r.x && cx <= r.x + r.width && cy >= r.y && cy <= r.y + r.height;
 }
 
-const CANVAS_ICON_PATHS = {
+const CANVAS_ICON_PATHS: Record<IconShape, string[]> = {
   camera: [
     "M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z",
     "M12 13m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0",
@@ -84,15 +84,13 @@ const CANVAS_ICON_PATHS = {
   ],
   "signal-bars": ["M2 20h.01", "M7 20v-4", "M12 20v-8", "M17 20V8", "M22 20V4"],
   satellite: ["M13 7 9 3 5 7l4 4", "M17 11l4 4-4 4-4-4", "M8 12l4 4", "M16 8l4 4"],
-} as const satisfies Record<string, readonly string[]>;
+};
 
-type CanvasIconName = keyof typeof CANVAS_ICON_PATHS;
-
-function isCanvasIconName(value: string): value is CanvasIconName {
+function isIconShape(value: string): value is IconShape {
   return value in CANVAS_ICON_PATHS;
 }
 
-function CanvasItemIcon({ name }: { name: CanvasIconName }) {
+function CanvasItemIcon({ name }: { name: IconShape }) {
   const scale = 0.72;
 
   return (
@@ -153,7 +151,7 @@ function mapLabel(items: PlacedItem[], readOnly: boolean): string {
 /** The facility map. Shows where devices are and how they are doing, and lays them out in Edit mode. */
 export function CanvasEditor({
   ref,
-  readOnly = false,
+  readOnly,
   placedItems,
   selectedItemId,
   selectedItemIds,
@@ -704,7 +702,7 @@ function ZoneShape({
   const isResizable = isSelected && !readOnly;
   const labelSize = 12 / scale;
 
-  useIsomorphicLayoutEffect(() => {
+  useLayoutEffect(() => {
     if (isResizable && areaRef.current) transformerRef.current?.nodes([areaRef.current]);
   }, [isResizable]);
 
@@ -807,7 +805,7 @@ function DeviceShape({
         stroke={darkenHex(color, 0.15)}
         strokeWidth={1}
       />
-      <CanvasItemIcon name={isCanvasIconName(iconShape) ? iconShape : DEFAULT_ICON_SHAPES[item.type]} />
+      <CanvasItemIcon name={isIconShape(iconShape) ? iconShape : DEFAULT_ICON_SHAPES[item.type]} />
       {glyph && (
         <Group listening={false} x={14} y={-14}>
           <Circle fill={colors[tone]} radius={8} stroke={colors.background} strokeWidth={2} />

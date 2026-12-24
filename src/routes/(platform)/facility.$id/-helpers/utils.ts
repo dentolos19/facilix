@@ -1,30 +1,27 @@
 import type { StatusTone } from "#/components/status-indicator";
 
-/** Convert a hex color to an rgba string with the given alpha. */
+function parseHex(hex: string): number[] {
+  const digits = hex.replace("#", "");
+  return [0, 2, 4].map((start) => parseInt(digits.slice(start, start + 2), 16));
+}
+
+function mixHex(hex: string, target: number, amount: number): string {
+  const channels = parseHex(hex).map((channel) => Math.round(channel + (target - channel) * amount));
+  return `#${channels.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+}
+
 export function hexToRgba(hex: string, alpha: number): string {
-  const h = hex.replace("#", "");
-  const r = parseInt(h.substring(0, 2), 16);
-  const g = parseInt(h.substring(2, 4), 16);
-  const b = parseInt(h.substring(4, 6), 16);
-  return `rgba(${r},${g},${b},${alpha})`;
+  return `rgba(${parseHex(hex).join(",")},${alpha})`;
 }
 
-/** Darken a hex color by mixing towards black. */
+/** Mixes a hex color with black. */
 export function darkenHex(hex: string, amount: number): string {
-  const h = hex.replace("#", "");
-  const r = Math.round(parseInt(h.substring(0, 2), 16) * (1 - amount));
-  const g = Math.round(parseInt(h.substring(2, 4), 16) * (1 - amount));
-  const b = Math.round(parseInt(h.substring(4, 6), 16) * (1 - amount));
-  return `#${r.toString(16).padStart(2, "0")}${g.toString(16).padStart(2, "0")}${b.toString(16).padStart(2, "0")}`;
+  return mixHex(hex, 0, amount);
 }
 
-/** Lighten a hex color by mixing towards white. */
+/** Mixes a hex color with white. */
 export function lightenHex(hex: string, amount: number): string {
-  const h = hex.replace("#", "");
-  const r = Math.round(parseInt(h.substring(0, 2), 16) + (255 - parseInt(h.substring(0, 2), 16)) * amount);
-  const g = Math.round(parseInt(h.substring(2, 4), 16) + (255 - parseInt(h.substring(2, 4), 16)) * amount);
-  const b = Math.round(parseInt(h.substring(4, 6), 16) + (255 - parseInt(h.substring(4, 6), 16)) * amount);
-  return `#${r.toString(16).padStart(2, "0")}${g.toString(16).padStart(2, "0")}${b.toString(16).padStart(2, "0")}`;
+  return mixHex(hex, 255, amount);
 }
 
 /** Theme colors as the canvas needs them, because it cannot read CSS variables. */

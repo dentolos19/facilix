@@ -170,7 +170,7 @@ function Workflows({ facilityId }: { facilityId: string }) {
       try {
         const rows = await getFacilityProcesses({ data: { facilityId } });
         if (isCanceled) return;
-        setProcesses(rows as FacilityProcessRow[]);
+        setProcesses(rows);
         setHasFailed(false);
       } catch {
         if (!isCanceled) setHasFailed(true);

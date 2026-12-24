@@ -47,7 +47,7 @@ import type { LayerMove } from "#/lib/placed-items";
 
 import type { EditMode } from "../-helpers/types";
 
-export interface FacilityHeaderProps {
+interface FacilityHeaderProps {
   canDelete: boolean;
   canRedo: boolean;
   canReorder: boolean;
@@ -388,11 +388,11 @@ function IconButton({ disabled, icon: Icon, label, onClick }: ActionButtonProps)
 }
 
 /** Shows its label where there is room, and always has it as a name and a tooltip. */
-function LabeledButton({ disabled, icon: Icon, label, onClick }: ActionButtonProps) {
+function LabeledButton({ icon: Icon, label, onClick }: Omit<ActionButtonProps, "disabled">) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Button disabled={disabled} onClick={onClick} variant="outline">
+        <Button onClick={onClick} variant="outline">
           <Icon data-icon="inline-start" />
           <span className="max-lg:sr-only">{label}</span>
         </Button>
