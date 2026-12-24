@@ -82,8 +82,8 @@ export const App = Cloudflare.Website.Vite(
         OPENROUTER_TITLE: production ? title : `${title} (${development ? "Development" : "Preview"})`,
         ROBOFLOW_API_KEY: secret("ROBOFLOW_API_KEY"),
         // Roboflow workflow IDs, which the browser also reads. Only `VITE_` keys are inlined into the bundle.
-        VITE_VISION_OBJECT_MODEL: secret("VISION_OBJECT_MODEL"),
-        VITE_VISION_VEHICLE_MODEL: secret("VISION_VEHICLE_MODEL"),
+        VITE_ROBOFLOW_OBJECT_MODEL: secret("ROBOFLOW_OBJECT_MODEL"),
+        VITE_ROBOFLOW_VEHICLE_MODEL: secret("ROBOFLOW_VEHICLE_MODEL"),
 
         // Counts sign-in and sign-up attempts per client IP.
         AUTH_LIMIT: Cloudflare.RateLimit("AUTH_LIMIT", { namespaceId: 1701, simple: { limit: 10, period: 60 } }),

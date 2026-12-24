@@ -156,22 +156,28 @@ export const DEFAULT_COUNTING_THRESHOLD = 1;
 export const DEFAULT_SEGMENT_PROMPT =
   "Review the complete CCTV video segment for the configured operational risks. Describe only visible evidence.";
 
-const VISION_OBJECT_MODEL = requiredVisionModel(import.meta.env.VITE_VISION_OBJECT_MODEL, "VISION_OBJECT_MODEL");
-const VISION_VEHICLE_MODEL = requiredVisionModel(import.meta.env.VITE_VISION_VEHICLE_MODEL, "VISION_VEHICLE_MODEL");
+const ROBOFLOW_OBJECT_MODEL = requiredRoboflowModel(
+  import.meta.env.VITE_ROBOFLOW_OBJECT_MODEL,
+  "ROBOFLOW_OBJECT_MODEL",
+);
+const ROBOFLOW_VEHICLE_MODEL = requiredRoboflowModel(
+  import.meta.env.VITE_ROBOFLOW_VEHICLE_MODEL,
+  "ROBOFLOW_VEHICLE_MODEL",
+);
 
 export const DEFAULT_OBJECT_DETECTION_WORKFLOW: PluginWorkflowConfig = {
   workspaceName: "dentolos19",
-  workflowId: VISION_OBJECT_MODEL,
+  workflowId: ROBOFLOW_OBJECT_MODEL,
   inputName: "image",
   dataOutputNames: ["image", "detections", "count"],
 };
 
 const VEHICLE_DETECTION_WORKFLOW: PluginWorkflowConfig = {
   ...DEFAULT_OBJECT_DETECTION_WORKFLOW,
-  workflowId: VISION_VEHICLE_MODEL,
+  workflowId: ROBOFLOW_VEHICLE_MODEL,
 };
 
-function requiredVisionModel(value: string | undefined, name: string): string {
+function requiredRoboflowModel(value: string | undefined, name: string): string {
   const normalized = value?.trim();
   if (!normalized) throw new Error(`${name} must be configured`);
   return normalized;

@@ -46,7 +46,7 @@ mock.module("@tanstack/react-start", () => ({
   }),
 }));
 
-for (const model of ["OBJECT", "VEHICLE"]) process.env[`VITE_VISION_${model}_MODEL`] ??= "test";
+for (const model of ["OBJECT", "VEHICLE"]) process.env[`VITE_ROBOFLOW_${model}_MODEL`] ??= "test";
 
 const {
   createFacility,

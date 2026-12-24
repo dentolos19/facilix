@@ -26,7 +26,7 @@ The `facilix` Worker that the `cf` CLI deployed is never adopted. Adopting a liv
 
 The `cf` CLI recorded applied migrations in wrangler's `d1_migrations` table. Alchemy keeps its history in `__alchemy_migrations`. On the first deploy it found no `__alchemy_migrations`, so it copied the two `d1_migrations` rows into it, with their original timestamps, after checking each against a local file, and applied nothing else. `d1_migrations` stays as it is, frozen. The schema did not change in this move.
 
-Application secrets live in the Facilix Infisical project (`f5f7d99c-c899-44b1-8a7b-9c54778c1a80`): `prod` for production and `dev` for every other stage. Stages other than production read a local `.env` instead when one exists. The Roboflow workflow IDs, which the browser also reads, are stored as `VISION_OBJECT_MODEL` and `VISION_VEHICLE_MODEL` and bound as `VITE_`-prefixed variables, which Vite inlines into the bundle.
+Application secrets live in the Facilix Infisical project (`f5f7d99c-c899-44b1-8a7b-9c54778c1a80`): `prod` for production and `dev` for every other stage. Stages other than production read a local `.env` instead when one exists. The Roboflow workflow IDs, which the browser also reads, are stored as `ROBOFLOW_OBJECT_MODEL` and `ROBOFLOW_VEHICLE_MODEL` and bound as `VITE_`-prefixed variables, which Vite inlines into the bundle.
 
 Deployed state lives in the `facilix-state` Worker, encrypted with `ALCHEMY_PASSWORD`; `alchemy dev` keeps its state on the machine. The deploy workflow logs in to Infisical with GitHub's OIDC token through the shared `github-actions` identity. That identity trusts only `main`, and the workflow deploys only after the Quality Gate passes.
 
