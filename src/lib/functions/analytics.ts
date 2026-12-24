@@ -174,7 +174,7 @@ export const getFacilityAnalytics = createServerFn({ method: "GET" })
     const buckets = new Map<number, EventBucket>();
     for (const group of eventGroups) {
       eventSeverityCounts.set(group.severity, (eventSeverityCounts.get(group.severity) ?? 0) + group.count);
-      if (group.type === "cctv:anomaly") anomalyCount += group.count;
+      if (group.type === "cctv:detection:alert") anomalyCount += group.count;
       const bucket = buckets.get(group.hour) ?? { time: group.hour * HOUR_MS, info: 0, warn: 0, error: 0 };
       bucket[group.severity === "error" || group.severity === "warn" ? group.severity : "info"] += group.count;
       buckets.set(group.hour, bucket);

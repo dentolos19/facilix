@@ -335,6 +335,7 @@ test("analytics count every event and list what needs attention, whatever came a
   );
   sqlite.transaction(() => {
     insert.run("urgent", "error", "sensor:error", now - 60_000);
+    insert.run("seen", "info", "cctv:detection:alert", now - 30_000);
     for (let index = 0; index < 1200; index++) insert.run(`info-${index}`, "info", "monitoring:started", now - index);
   })();
   sqlite
@@ -344,9 +345,10 @@ test("analytics count every event and list what needs attention, whatever came a
     .run();
 
   const analytics = await getFacilityAnalytics({ data: { facilityId } });
-  expect(analytics.totalEventsInRange).toBe(1201);
+  expect(analytics.totalEventsInRange).toBe(1202);
+  expect(analytics.anomalyCount).toBe(1);
   expect(analytics.priorityAlerts.map(({ id }) => id)).toEqual(["urgent"]);
-  expect(analytics.eventBuckets.reduce((total, { error, info }) => total + error + info, 0)).toBe(1201);
+  expect(analytics.eventBuckets.reduce((total, { error, info }) => total + error + info, 0)).toBe(1202);
   // The sensor failed after its last reading, and the signal is only drawn on the map.
   expect(analytics.overallStatus).toBe("critical");
   expect(analytics.monitoredDevices).toBe(1);

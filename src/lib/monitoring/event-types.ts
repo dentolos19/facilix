@@ -56,13 +56,6 @@ const LOG_TYPES: LogTypeDescriptor[] = [
     important: true,
   },
   {
-    type: "cctv:anomaly",
-    label: "Anomaly Detected",
-    category: "cctv",
-    description: "A camera saw something it should not see.",
-    important: true,
-  },
-  {
     type: "cctv:segment:stored",
     label: "Recording Saved",
     category: "cctv",
