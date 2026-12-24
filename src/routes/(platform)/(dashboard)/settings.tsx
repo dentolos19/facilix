@@ -11,12 +11,13 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Switch } from "#/components/ui/switch";
 import { hasAdminRole, signOut, useSession } from "#/lib/auth/client";
 import { setShowsAllFacilities, showsAllFacilities } from "#/lib/preferences";
+import { pageHead } from "#/lib/seo";
 
 import { PlatformPageHeader } from "./-components/platform-page-header";
 
 export const Route = createFileRoute("/(platform)/(dashboard)/settings")({
   component: Page,
-  head: () => ({ meta: [{ title: "Settings | Facilix" }] }),
+  head: () => pageHead("Settings"),
 });
 
 const THEME_OPTIONS = [

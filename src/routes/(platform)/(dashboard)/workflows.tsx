@@ -19,13 +19,14 @@ import {
   PROCESS_STATUSES,
 } from "#/lib/functions/facility-processes";
 import { isProcessActive } from "#/lib/monitoring/process-steps";
+import { pageHead } from "#/lib/seo";
 import { cn } from "#/lib/utils";
 
 import { PlatformPageHeader } from "./-components/platform-page-header";
 
 export const Route = createFileRoute("/(platform)/(dashboard)/workflows")({
   component: Page,
-  head: () => ({ meta: [{ title: "Workflows | Facilix" }] }),
+  head: () => pageHead("Workflows"),
 });
 
 const REFRESH_INTERVAL_MS = 5000;

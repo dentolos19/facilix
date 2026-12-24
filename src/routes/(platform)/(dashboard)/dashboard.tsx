@@ -27,12 +27,13 @@ import { createFacility, type FacilityRow, getFacilities } from "#/lib/functions
 import { MAX_FACILITY_NAME_LENGTH, readLayoutImage } from "#/lib/layouts";
 import type { CanvasItemLayout, CanvasLayoutData, PlacedItem } from "#/lib/placed-items";
 import { showsAllFacilities } from "#/lib/preferences";
+import { pageHead } from "#/lib/seo";
 
 import { PlatformPageHeader } from "./-components/platform-page-header";
 
 export const Route = createFileRoute("/(platform)/(dashboard)/dashboard")({
   component: Page,
-  head: () => ({ meta: [{ title: "Facilities | Facilix" }] }),
+  head: () => pageHead("Facilities"),
 });
 
 function isZoneLayout(item: CanvasItemLayout) {

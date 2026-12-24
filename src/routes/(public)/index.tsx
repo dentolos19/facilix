@@ -3,12 +3,13 @@ import { ArrowRightIcon } from "lucide-react";
 
 import { Button } from "#/components/ui/button";
 import { useSession } from "#/lib/auth/client";
+import { homeHead } from "#/lib/seo";
 
 import { ExampleMap } from "./-components/example-map";
 
 export const Route = createFileRoute("/(public)/")({
   component: Home,
-  head: () => ({ meta: [{ title: "Facilix: Cameras and Sensors on One Factory Map" }] }),
+  head: homeHead,
 });
 
 const FEATURES = [

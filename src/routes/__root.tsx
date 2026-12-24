@@ -3,6 +3,7 @@ import { createRootRoute, HeadContent, Scripts } from "@tanstack/react-router";
 import AppProvider from "#/components/app-provider";
 import ConceptNotice from "#/components/concept-notice";
 import { ScrollArea } from "#/components/ui/scroll-area";
+import { siteLinks, siteMeta } from "#/lib/seo";
 
 import appCss from "#/styles.css?url";
 
@@ -16,20 +17,10 @@ export const Route = createRootRoute({
         name: "viewport",
         content: "width=device-width, initial-scale=1",
       },
-      {
-        title: "Facilix",
-      },
-      {
-        name: "description",
-        content:
-          "Map a facility, watch its cameras and sensors, and get alerts with evidence when something needs you.",
-      },
+      ...siteMeta,
     ],
     links: [
-      {
-        rel: "icon",
-        href: "/icon.png",
-      },
+      ...siteLinks,
       {
         rel: "stylesheet",
         href: appCss,

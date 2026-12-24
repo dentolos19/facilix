@@ -8,6 +8,7 @@ import { FACILITY_STATUS, StatusBadge } from "#/components/status-indicator";
 import { Button } from "#/components/ui/button";
 import { usePageTitle } from "#/hooks/use-page-title";
 import { type AnalyticsTimeRange, type FacilityAnalytics, getFacilityAnalytics } from "#/lib/functions/analytics";
+import { pageHead } from "#/lib/seo";
 
 import { FacilityDashboardTab } from "./-components/dashboard-tab";
 import { FacilityFeedTab } from "./-components/feed-tab";
@@ -32,7 +33,7 @@ const REFRESH_INTERVAL_MS = 60_000;
 
 export const Route = createFileRoute("/(platform)/manage/$id/")({
   component: Page,
-  head: () => ({ meta: [{ title: "Manage | Facilix" }] }),
+  head: () => pageHead("Manage"),
   validateSearch: (search: Record<string, unknown>): { tab?: string } => ({
     tab: typeof search.tab === "string" ? search.tab : undefined,
   }),

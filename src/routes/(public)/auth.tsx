@@ -11,6 +11,7 @@ import { Input } from "#/components/ui/input";
 import { PlatformTabs } from "#/components/ui/platform-tabs";
 import { Spinner } from "#/components/ui/spinner";
 import { signIn, signUp, useSession } from "#/lib/auth/client";
+import { pageHead } from "#/lib/seo";
 
 type AuthMode = "login" | "register";
 
@@ -24,9 +25,7 @@ const MODES = [
 
 export const Route = createFileRoute("/(public)/auth")({
   component: AuthPage,
-  head: ({ match }) => ({
-    meta: [{ title: `${match.search.mode === "register" ? "Sign Up" : "Sign In"} | Facilix` }],
-  }),
+  head: ({ match }) => pageHead(match.search.mode === "register" ? "Sign Up" : "Sign In"),
   validateSearch: (search: Record<string, unknown>): { mode?: AuthMode } => ({
     mode: search.mode === "register" ? "register" : "login",
   }),

@@ -54,6 +54,7 @@ import {
   toDevicePayloads,
   toZonePayloads,
 } from "#/lib/placed-items";
+import { pageHead } from "#/lib/seo";
 import { cn } from "#/lib/utils";
 
 import { CanvasEditor } from "./-components/canvas-editor";
@@ -84,7 +85,7 @@ interface FacilitySearch {
 
 export const Route = createFileRoute("/(platform)/facility/$id/")({
   component: Page,
-  head: () => ({ meta: [{ title: "Facility | Facilix" }] }),
+  head: () => pageHead("Facility"),
   validateSearch: (search: Record<string, unknown>): FacilitySearch => ({
     ...(typeof search.event === "string" && search.event ? { event: search.event } : {}),
     ...(search.mode === "edit" ? { mode: "edit" as const } : {}),

@@ -5,6 +5,7 @@ import { LoadFailed } from "#/components/load-failed";
 import Loading from "#/components/loading";
 import { usePageTitle } from "#/hooks/use-page-title";
 import { type DeviceDetail, getDevice } from "#/lib/functions/facility";
+import { pageHead } from "#/lib/seo";
 
 import { CctvDeviceDetail } from "./-components/cctv-device";
 import { DeviceShell, DeviceSidebar } from "./-components/device-details";
@@ -14,7 +15,7 @@ const REFRESH_INTERVAL_MS = 30_000;
 
 export const Route = createFileRoute("/(platform)/device/$id/")({
   component: Page,
-  head: () => ({ meta: [{ title: "Device | Facilix" }] }),
+  head: () => pageHead("Device"),
   validateSearch: (search: Record<string, unknown>): { tab?: string } => ({
     tab: typeof search.tab === "string" ? search.tab : undefined,
   }),

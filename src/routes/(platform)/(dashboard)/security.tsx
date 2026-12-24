@@ -33,12 +33,13 @@ import { ToggleGroup, ToggleGroupItem } from "#/components/ui/toggle-group";
 import { usePortfolioAnalytics } from "#/hooks/use-portfolio-analytics";
 import { formatCount } from "#/lib/format";
 import type { AnalyticsTimeRange, FacilityAnalytics } from "#/lib/functions/analytics";
+import { pageHead } from "#/lib/seo";
 
 import { PlatformPageHeader } from "./-components/platform-page-header";
 
 export const Route = createFileRoute("/(platform)/(dashboard)/security")({
   component: RouteComponent,
-  head: () => ({ meta: [{ title: "Security | Facilix" }] }),
+  head: () => pageHead("Security"),
 });
 
 type SeverityFilter = "all" | "error" | "warn";

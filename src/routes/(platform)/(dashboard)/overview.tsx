@@ -24,12 +24,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#
 import { usePortfolioAnalytics } from "#/hooks/use-portfolio-analytics";
 import { formatCount, formatRelative } from "#/lib/format";
 import type { AnalyticsTimeRange } from "#/lib/functions/analytics";
+import { pageHead } from "#/lib/seo";
 
 import { PlatformPageHeader } from "./-components/platform-page-header";
 
 export const Route = createFileRoute("/(platform)/(dashboard)/overview")({
   component: RouteComponent,
-  head: () => ({ meta: [{ title: "Overview | Facilix" }] }),
+  head: () => pageHead("Overview"),
 });
 
 const STATUS_PRIORITY = { critical: 0, attention: 1, unmonitored: 2, unknown: 3, normal: 4 } as const;
