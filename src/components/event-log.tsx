@@ -6,7 +6,8 @@ import { StateMessage } from "#/components/state-message";
 import { severityStyle, StatusIcon } from "#/components/status-indicator";
 import { Button } from "#/components/ui/button";
 import { Skeleton } from "#/components/ui/skeleton";
-import { formatExact } from "#/lib/format";
+import { ToggleGroup, ToggleGroupItem } from "#/components/ui/toggle-group";
+import { formatClock, formatDay, formatExact } from "#/lib/format";
 import type { FacilityEventRow } from "#/lib/functions/events";
 import { eventDataRows } from "#/lib/monitoring/event-data";
 import { logTypeLabel } from "#/lib/monitoring/logs";
@@ -14,6 +15,19 @@ import { logTypeLabel } from "#/lib/monitoring/logs";
 type LoggedEvent = FacilityEventRow & { deviceName?: string };
 
 const PAGE_SIZE = 100;
+
+type Filter = LoggedEvent["severity"] | "all";
+
+const FILTERS: { id: Filter; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "error", label: "Critical" },
+  { id: "warn", label: "Warnings" },
+  { id: "info", label: "Info" },
+];
+
+function matching(events: LoggedEvent[], filter: Filter): LoggedEvent[] {
+  return filter === "all" ? events : events.filter(({ severity }) => severity === filter);
+}
 
 interface EventLogProps {
   /** Loads the newest events. Keep it stable, because a new function loads again. */
@@ -27,6 +41,8 @@ export function EventLog({ load, emptyMessage }: EventLogProps) {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [filter, setFilter] = useState<Filter>("all");
+  const visible = matching(events, filter);
 
   useEffect(() => {
     let isCanceled = false;
@@ -78,24 +94,65 @@ export function EventLog({ load, emptyMessage }: EventLogProps) {
   }
 
   return (
-    <div className="border">
-      <EventRows events={events} />
+    <div className="flex flex-col gap-3">
+      <ToggleGroup
+        aria-label="Filter by severity"
+        className="flex-wrap"
+        onValueChange={(value) => value && setFilter(value as Filter)}
+        size="sm"
+        spacing={1}
+        type="single"
+        value={filter}
+      >
+        {FILTERS.map(({ id, label }) => (
+          <ToggleGroupItem className="gap-1.5" key={id} value={id}>
+            {label}
+            <span className="text-muted-foreground tabular-nums">{matching(events, id).length}</span>
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+      {visible.length > 0 ? (
+        <div className="border">
+          <EventRows events={visible} key={filter} />
+        </div>
+      ) : (
+        <StateMessage
+          action={
+            <Button onClick={() => setFilter("all")} size="sm" variant="outline">
+              Show All Logs
+            </Button>
+          }
+          description="None of the latest logs have this severity."
+          icon={FileTextIcon}
+          title="Nothing Here"
+        />
+      )}
     </div>
   );
 }
 
-/** Events in full, newest first. A row with recorded data opens to show it. */
+/** Events in full, newest first, under the day they happened. A row with recorded data opens to show it. */
 export function EventRows({ events }: { events: LoggedEvent[] }) {
   const [limit, setLimit] = useState(PAGE_SIZE);
+  const days = new Map<string, LoggedEvent[]>();
+  for (const event of events.slice(0, limit)) {
+    const day = formatDay(event.createdAt);
+    days.set(day, [...(days.get(day) ?? []), event]);
+  }
   return (
     <>
-      <ul className="divide-y">
-        {events.slice(0, limit).map((event) => (
-          <li key={event.id}>
-            <LogRow event={event} />
-          </li>
-        ))}
-      </ul>
+      {[...days].map(([day, dayEvents]) => (
+        <section aria-label={day} className="border-b last:border-b-0" key={day}>
+          <h3 className="sticky top-0 z-10 border-b bg-muted px-4 py-2 text-xs font-medium">{day}</h3>
+          <ul className="divide-y">
+            {dayEvents.map((event) => (
+              <li key={event.id}>
+                <LogRow event={event} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
       {events.length > limit ? (
         <div className="flex items-center justify-center gap-3 border-t p-3 text-xs text-muted-foreground">
           {limit.toLocaleString()} of {events.length.toLocaleString()} shown
@@ -119,7 +176,14 @@ function LogRow({ event }: { event: LoggedEvent }) {
       <span className="min-w-0 flex-1">
         <span className="block text-sm leading-snug wrap-anywhere">{event.message}</span>
         <span className="mt-0.5 block text-xs text-muted-foreground">
-          {[logTypeLabel(event.type), event.deviceName, formatExact(event.createdAt)].filter(Boolean).join(", ")}
+          {[logTypeLabel(event.type), event.deviceName].filter(Boolean).join(", ")},{" "}
+          <time
+            className="whitespace-nowrap"
+            dateTime={new Date(event.createdAt).toISOString()}
+            title={formatExact(event.createdAt)}
+          >
+            {formatClock(event.createdAt)}
+          </time>
         </span>
       </span>
     </>

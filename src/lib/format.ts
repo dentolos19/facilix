@@ -28,6 +28,20 @@ export function formatExact(value: DateInput): string {
   return new Date(value).toLocaleString(undefined, { ...DAY, ...TIME, second: "2-digit", year: "numeric" });
 }
 
+/** The time of day to the second, for lists that name the day above. */
+export function formatClock(value: DateInput): string {
+  return new Date(value).toLocaleTimeString(undefined, { ...TIME, second: "2-digit" });
+}
+
+/** The day alone, such as "Today", "Yesterday", and "Dec 20, 2026". */
+export function formatDay(value: DateInput, now = new Date()): string {
+  const day = new Date(value).toDateString();
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (day === now.toDateString()) return "Today";
+  return day === yesterday.toDateString() ? "Yesterday" : formatDate(value);
+}
+
 export function formatRelative(value: DateInput, now = new Date()): string {
   const seconds = Math.round((now.getTime() - new Date(value).getTime()) / 1000);
   if (seconds < 60) return "Just now";

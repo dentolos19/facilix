@@ -2,7 +2,9 @@ import { expect, test } from "bun:test";
 
 import {
   formatCount,
+  formatDate,
   formatDateTime,
+  formatDay,
   formatDuration,
   formatLabel,
   formatMeasurement,
@@ -21,6 +23,15 @@ test("times read as people say them", () => {
   // Only "just now" changes inside a sentence. A month keeps its capital.
   expect(formatRelativeInline(before(5), NOW)).toBe("just now");
   expect(formatRelativeInline(before(3 * 86_400), NOW)).toBe(formatRelative(before(3 * 86_400), NOW));
+});
+
+test("days are named by the calendar, not by how many hours have passed", () => {
+  expect(formatDay(new Date(2026, 11, 20, 0, 0), NOW)).toBe("Today");
+  expect(formatDay(new Date(2026, 11, 19, 23, 59), NOW)).toBe("Yesterday");
+  expect(formatDay(new Date(2026, 11, 19, 0, 0), NOW)).toBe("Yesterday");
+  expect(formatDay(new Date(2026, 11, 18, 23, 59), NOW)).toBe(formatDate(new Date(2026, 11, 18)));
+  const newYear = new Date(2027, 0, 1, 1, 0);
+  expect(formatDay(new Date(2026, 11, 31, 23, 0), newYear)).toBe("Yesterday");
 });
 
 test("durations leave out empty parts", () => {
