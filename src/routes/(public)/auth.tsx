@@ -83,7 +83,7 @@ function AuthForm({ mode }: { mode: AuthMode }) {
         setError(result.error.message ?? "Something went wrong. Please try again.");
         return;
       }
-      toast.success(isRegistering ? "Account created. Welcome to Facilix!" : "Welcome back!");
+      toast.success(isRegistering ? "Account created" : "Signed in");
       await navigate({ to: "/dashboard" });
     } catch {
       setError("Unable to reach Facilix. Check your connection and try again.");

@@ -72,10 +72,6 @@ if (values.local || values.remote) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Preparation
-// ---------------------------------------------------------------------------
-
 async function prepare(video: CatalogEntry): Promise<number> {
   const source = join(samplesDir, video.file);
   const outDir = join(cacheDir, video.id);
@@ -174,10 +170,6 @@ async function sha256File(path: string): Promise<string> {
     .update(await readFile(path))
     .digest("hex");
 }
-
-// ---------------------------------------------------------------------------
-// Upload
-// ---------------------------------------------------------------------------
 
 interface UploadTarget {
   name: string;

@@ -4,7 +4,7 @@ const site = {
   name: "Facilix",
   title: "Facilix: Cameras and Sensors on One Factory Map",
   description: "Map a facility, watch its cameras and sensors, and get alerts with evidence when something needs you.",
-  preview: "Your factory floor, intelligently mapped",
+  preview: "Your whole factory floor on one map",
 };
 
 /**

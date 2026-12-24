@@ -39,10 +39,6 @@ export function getSimulationStream(name: unknown): SimulationStream | undefined
   return typeof name === "string" ? STREAMS_BY_NAME.get(name) : undefined;
 }
 
-// ---------------------------------------------------------------------------
-// R2 keys
-// ---------------------------------------------------------------------------
-
 export function isSampleAsset(key: string): boolean {
   return key.startsWith(SAMPLE_PREFIX);
 }
@@ -62,10 +58,6 @@ export function sampleFrameKey(name: string, second: number): string {
 export function sampleCacheKey(name: string, kind: string, cacheId: string, chunk: number): string {
   return `${SAMPLE_PREFIX}${name}/${kind}/${cacheId}/${chunk}.json`;
 }
-
-// ---------------------------------------------------------------------------
-// Clock
-// ---------------------------------------------------------------------------
 
 /** The clock-aligned segment window that contains `atMs`. */
 export function segmentWindow(atMs: number): { index: number; startMs: number; endMs: number } {

@@ -83,7 +83,7 @@ function Home() {
         <section className="mx-auto grid max-w-6xl items-center gap-10 px-4 py-12 sm:px-6 md:py-16 lg:grid-cols-2 lg:gap-14 lg:py-20">
           <div>
             <h1 className="font-heading text-[1.75rem] leading-[1.15] font-bold tracking-tight text-balance sm:text-4xl sm:leading-[1.15]">
-              Your factory floor, intelligently mapped
+              Your whole factory floor on one map
             </h1>
             <p className="mt-5 max-w-lg text-base leading-relaxed text-muted-foreground md:text-lg md:leading-relaxed">
               Facilix puts cameras and sensors on a map of your facility, so you see what happened, where, and the
