@@ -219,11 +219,13 @@ function buildWalls(room: RoomDescriptor, rooms: RoomDescriptor[]): WallSegment[
       return buildWall(room.rect, edge, doors);
     }
 
-    const openings = windowsOf(line);
-    if (edge === exteriorEdge && line.end - line.start >= DOOR_WIDTH + 0.5) {
-      openings.push(centeredOpening("door", line.start + (line.end - line.start) / 2));
-    }
-    return buildWall(room.rect, edge, openings);
+    const windows = windowsOf(line);
+    if (edge !== exteriorEdge || line.end - line.start < DOOR_WIDTH + 0.5) return buildWall(room.rect, edge, windows);
+
+    // The door takes the place of any window it would overlap, or merging the two would leave only the window
+    const door = centeredOpening("door", line.start + (line.end - line.start) / 2);
+    const besideDoor = windows.filter(({ end, start }) => end < door.start - 0.01 || start > door.end + 0.01);
+    return buildWall(room.rect, edge, [door, ...besideDoor]);
   });
 }
 
