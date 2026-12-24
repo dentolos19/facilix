@@ -47,9 +47,13 @@ export function DetailShell<Tab extends string>({
           <h1 className="truncate font-heading text-sm leading-tight font-semibold md:text-base md:leading-tight">
             {title}
           </h1>
-          <p className="truncate text-xs text-muted-foreground">{subtitle}</p>
+          {/* On a phone the status joins the line below, which leaves the title its width. */}
+          <div className="flex min-w-0 items-center gap-2 max-sm:mt-0.5">
+            {badge ? <span className="flex shrink-0 sm:hidden">{badge}</span> : null}
+            <p className="truncate text-xs text-muted-foreground">{subtitle}</p>
+          </div>
         </div>
-        {badge}
+        {badge ? <span className="flex shrink-0 max-sm:hidden">{badge}</span> : null}
         {actions}
       </header>
       {tabs && activeTab && onTabChange ? (

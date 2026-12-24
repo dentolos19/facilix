@@ -18,7 +18,10 @@ export function PlatformPageHeader({ children, description, title }: PlatformPag
           {description ? <p className="text-xs text-muted-foreground">{description}</p> : null}
         </div>
       </div>
-      {children ? <div className="flex flex-wrap items-center gap-2">{children}</div> : null}
+      {/* On a phone, filters take a row of their own, while a single button stays beside the title. */}
+      {children ? (
+        <div className="flex flex-wrap items-center gap-2 max-sm:has-data-[slot=toggle-group]:w-full">{children}</div>
+      ) : null}
     </header>
   );
 }

@@ -32,7 +32,9 @@ export function AlertItem({ alert, facilityId, facilityName }: AlertItemProps) {
         </span>
         <span className="mt-0.5 block text-xs text-muted-foreground">
           {source ? `${source}, ` : null}
-          <time dateTime={alert.createdAt}>{formatRelative(alert.createdAt)}</time>
+          <time className="whitespace-nowrap" dateTime={alert.createdAt}>
+            {formatRelative(alert.createdAt)}
+          </time>
         </span>
       </span>
       <ChevronRightIcon
