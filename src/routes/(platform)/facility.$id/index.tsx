@@ -27,11 +27,10 @@ import { useMonitoring } from "#/hooks/use-monitoring";
 import { usePageTitle } from "#/hooks/use-page-title";
 import { formatCount } from "#/lib/format";
 import { deleteFacility, duplicateFacility, loadFacility, saveFacility } from "#/lib/functions/facility";
-import { generateFacilityLayoutFromFile } from "#/lib/functions/facility-layout";
 import { getFacilitySettings, saveFacilitySettings } from "#/lib/functions/facility-settings";
 import { clearFacilityEvents } from "#/lib/functions/monitoring";
 import type { JsonObject } from "#/lib/json";
-import { createFacilityLayoutDocument, parseImportedFacilityLayout } from "#/lib/layouts";
+import { createFacilityLayoutDocument, parseImportedFacilityLayout, readLayoutImage } from "#/lib/layouts";
 import { DEFAULT_FACILITY_SETTINGS, type FacilitySettings } from "#/lib/monitoring/event-types";
 import { isMonitored } from "#/lib/monitoring/health";
 import { groupIncidents, type Incident } from "#/lib/monitoring/incidents";
@@ -485,12 +484,10 @@ function FacilityPage({ facilityId }: { facilityId: string }) {
       const area = mapRef.current?.getBoundingClientRect();
       const imported = isJson
         ? parseImportedFacilityLayout(JSON.parse(await file.text()), itemsRef.current)
-        : (
-            await generateFacilityLayoutFromFile(file, {
-              height: Math.round(area?.height || DEFAULT_CANVAS.height),
-              width: Math.round(area?.width || DEFAULT_CANVAS.width),
-            })
-          ).items;
+        : await readLayoutImage(file, {
+            height: Math.round(area?.height || DEFAULT_CANVAS.height),
+            width: Math.round(area?.width || DEFAULT_CANVAS.width),
+          });
       edit(() => imported);
       setSelection(null);
       setSelectedIds(new Set());

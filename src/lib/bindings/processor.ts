@@ -1,8 +1,8 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
 import { and, desc, eq, ne } from "drizzle-orm";
 
-import { analyzeSceneAlerts, describeMedia, type SceneEvidence } from "#/lib/ai";
 import { spendFacilityAiRequest } from "#/lib/ai-usage.server";
+import { analyzeSceneAlerts, describeMedia, type SceneEvidence } from "#/lib/ai.server";
 import { createDatabase, schema } from "#/lib/database";
 import { formatCount } from "#/lib/format";
 import { isRecord } from "#/lib/json";

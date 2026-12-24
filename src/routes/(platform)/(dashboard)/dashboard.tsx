@@ -24,8 +24,7 @@ import { useSession } from "#/lib/auth/client";
 import { formatCount, formatRelativeInline } from "#/lib/format";
 import { type FacilityAnalytics, getFacilityAnalytics } from "#/lib/functions/analytics";
 import { createFacility, type FacilityRow, getFacilities } from "#/lib/functions/facility";
-import { generateFacilityLayoutFromFile } from "#/lib/functions/facility-layout";
-import { MAX_FACILITY_NAME_LENGTH } from "#/lib/layouts";
+import { MAX_FACILITY_NAME_LENGTH, readLayoutImage } from "#/lib/layouts";
 import type { CanvasItemLayout, CanvasLayoutData, PlacedItem } from "#/lib/placed-items";
 import { showsAllFacilities } from "#/lib/preferences";
 
@@ -165,7 +164,7 @@ function Page() {
         let initialItems: PlacedItem[] | undefined;
 
         if (newFacilityLayoutImage) {
-          initialItems = (await generateFacilityLayoutFromFile(newFacilityLayoutImage)).items;
+          initialItems = await readLayoutImage(newFacilityLayoutImage);
         }
 
         const facility = await createFacility({ data: { initialItems, name: newFacilityName.trim() } });

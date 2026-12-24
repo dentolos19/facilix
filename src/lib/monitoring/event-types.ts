@@ -7,7 +7,7 @@ import { formatLabel } from "#/lib/format";
 
 export type LogSeverity = "info" | "warn" | "error";
 
-export interface LogTypeDescriptor {
+interface LogTypeDescriptor {
   type: string;
   label: string;
   category: "monitoring" | "cctv" | "sensor";
@@ -18,7 +18,7 @@ export interface LogTypeDescriptor {
   highVolume?: boolean;
 }
 
-export const LOG_TYPES: LogTypeDescriptor[] = [
+const LOG_TYPES: LogTypeDescriptor[] = [
   {
     type: "monitoring:started",
     label: "Monitoring Started",
@@ -171,11 +171,8 @@ export function logTypesByCategory(): Record<LogTypeDescriptor["category"], LogT
   return result;
 }
 
-/** Normalize partial settings into a complete shape with defaults. */
-export function normalizeFacilitySettings(partial?: Partial<FacilitySettings>): FacilitySettings {
-  return {
-    globalEvents: {
-      enabledLogTypes: partial?.globalEvents?.enabledLogTypes ?? DEFAULT_FACILITY_SETTINGS.globalEvents.enabledLogTypes,
-    },
-  };
+/** Fills in what a facility has never set. The column starts as `{}`. */
+export function normalizeFacilitySettings(settings?: Partial<FacilitySettings>): FacilitySettings {
+  const { enabledLogTypes } = settings?.globalEvents ?? DEFAULT_FACILITY_SETTINGS.globalEvents;
+  return { globalEvents: { enabledLogTypes } };
 }

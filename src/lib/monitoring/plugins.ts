@@ -8,7 +8,7 @@
 
 // ─── Catalog types ────────────────────────────────────────────────────────
 
-export type PluginKind = "segment-understanding" | "workflow-object-detection";
+type PluginKind = "segment-understanding" | "workflow-object-detection";
 export type PluginCategory = "security" | "compliance" | "operations" | "hygiene" | "safety";
 
 export interface PluginWorkflowConfig {
@@ -18,7 +18,7 @@ export interface PluginWorkflowConfig {
   dataOutputNames?: string[];
 }
 
-export interface PluginEvidenceConfig {
+interface PluginEvidenceConfig {
   attachVideo: boolean;
   attachAnnotatedFrames: boolean;
   maxAnnotatedFrames: number;
@@ -40,7 +40,7 @@ interface PluginBase {
   defaultCooldownSec: number;
 }
 
-export interface SegmentUnderstandingPlugin extends PluginBase {
+interface SegmentUnderstandingPlugin extends PluginBase {
   kind: "segment-understanding";
   defaultPrompt: string;
   defaultAlerts: SceneMatchAlertRule[];
@@ -131,8 +131,8 @@ export interface WorkflowExecutionGroup {
 
 // ─── Defaults ─────────────────────────────────────────────────────────────
 
-export const PLUGIN_SCHEMA_VERSION = 3 as const;
-export const DEFAULT_PLUGIN_CONFIDENCE = 0.4;
+const PLUGIN_SCHEMA_VERSION = 3 as const;
+const DEFAULT_PLUGIN_CONFIDENCE = 0.4;
 // These bound what one camera can add to a scene analysis prompt, which is billed by length.
 const MAX_PROMPT_LENGTH = 4000;
 const MAX_ALERT_LENGTH = 500;
@@ -149,7 +149,7 @@ const ROBOFLOW_VEHICLE_MODEL = requiredRoboflowModel(
   "ROBOFLOW_VEHICLE_MODEL",
 );
 
-export const DEFAULT_OBJECT_DETECTION_WORKFLOW: PluginWorkflowConfig = {
+const DEFAULT_OBJECT_DETECTION_WORKFLOW: PluginWorkflowConfig = {
   workspaceName: "dentolos19",
   workflowId: ROBOFLOW_OBJECT_MODEL,
   inputName: "image",

@@ -115,7 +115,7 @@ export interface VideoDetectionResult {
 // ── Frame sources ──────────────────────────────────────────────────────────
 
 /** A sampled frame that can be loaded as JPEG bytes. */
-export interface SourceFrame {
+interface SourceFrame {
   frameIndex: number;
   atSec: number;
   assetId: string;
@@ -227,7 +227,7 @@ export function hasInferenceBudget(elapsedMs: number): boolean {
 }
 
 /** Keeps detections at or above `minConfidence`, and only `classFilter` labels when given. */
-export function filterDetections(
+function filterDetections(
   detections: WorkflowDetection[],
   minConfidence: number,
   classFilter?: string[],

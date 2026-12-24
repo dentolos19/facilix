@@ -1,35 +1,33 @@
 import { z } from "zod";
 
-import type { JsonObject, JsonValue } from "#/lib/json";
+import { isRecord, type JsonObject, type JsonValue } from "#/lib/json";
 import {
   DEFAULT_PROPS,
   DEFAULT_SIZES,
+  PLACED_ITEM_TYPES,
   type PlacedItem,
-  type PlacedItemType,
   recomputeZoneLinks,
 } from "#/lib/placed-items";
 
-export const FACILITY_LAYOUT_FORMAT = "facilix-facility-layout";
-export const FACILITY_LAYOUT_VERSION = 1;
+const FACILITY_LAYOUT_FORMAT = "facilix-facility-layout";
+const FACILITY_LAYOUT_VERSION = 1;
 export const MAX_FACILITY_NAME_LENGTH = 100;
+export const MAX_LAYOUT_IMAGE_BYTES = 8 * 1024 * 1024;
+export const LAYOUT_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
-export interface FacilityLayoutDocument {
+interface FacilityLayoutDocument {
   format: typeof FACILITY_LAYOUT_FORMAT;
   version: typeof FACILITY_LAYOUT_VERSION;
   facilityName: string;
-  canvas: {
-    width: number;
-    height: number;
-  };
+  canvas: { width: number; height: number };
   items: PlacedItem[];
 }
 
-const ITEM_TYPES = new Set<PlacedItemType>(["Zone", "CCTV", "Sensor", "Signal"]);
 const FORBIDDEN_JSON_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 const importedItemSchema = z.object({
   id: z.string().min(1),
-  type: z.enum(["Zone", "CCTV", "Sensor", "Signal"]),
+  type: z.enum(PLACED_ITEM_TYPES),
   x: z.number(),
   y: z.number(),
   width: z.number().positive(),
@@ -89,7 +87,7 @@ function sanitizeJsonValue(value: unknown): JsonValue | undefined {
 
 function sanitizeProps(value: unknown): JsonObject {
   const sanitized = sanitizeJsonValue(value);
-  return sanitized && !Array.isArray(sanitized) && typeof sanitized === "object" ? sanitized : {};
+  return isRecord(sanitized) ? (sanitized as JsonObject) : {};
 }
 
 /**
@@ -100,20 +98,18 @@ export function parseGeneratedFacilityLayout(
   value: unknown,
   target: { width: number; height: number },
 ): FacilityLayoutDocument {
-  if (!value || typeof value !== "object") throw new Error("The model did not return a JSON object.");
-  const input = value as Record<string, unknown>;
-  if (!Array.isArray(input.items)) throw new Error("The model response is missing an items array.");
+  if (!isRecord(value)) throw new Error("The model did not return a JSON object.");
+  if (!Array.isArray(value.items)) throw new Error("The model response is missing an items array.");
 
-  const width = clamp(Math.round(finiteNumber(target.width, 1000)), 320, 4096);
-  const height = clamp(Math.round(finiteNumber(target.height, 700)), 240, 4096);
+  const width = clamp(Math.round(target.width), 320, 4096);
+  const height = clamp(Math.round(target.height), 240, 4096);
   const modelIdToId = new Map<string, string>();
 
-  const candidates = input.items.slice(0, 100).flatMap((raw, index): PlacedItem[] => {
-    if (!raw || typeof raw !== "object") return [];
-    const item = raw as Record<string, unknown>;
-    if (typeof item.type !== "string" || !ITEM_TYPES.has(item.type as PlacedItemType)) return [];
+  const candidates = value.items.slice(0, 100).flatMap((item: unknown, index): PlacedItem[] => {
+    if (!isRecord(item)) return [];
+    const type = PLACED_ITEM_TYPES.find((itemType) => itemType === item.type);
+    if (!type) return [];
 
-    const type = item.type as PlacedItemType;
     const modelId = typeof item.id === "string" && item.id.length > 0 ? item.id : `item-${index + 1}`;
     const id = crypto.randomUUID();
     modelIdToId.set(modelId, id);
@@ -152,8 +148,8 @@ export function parseGeneratedFacilityLayout(
     format: FACILITY_LAYOUT_FORMAT,
     version: FACILITY_LAYOUT_VERSION,
     facilityName:
-      typeof input.facilityName === "string" && input.facilityName.trim()
-        ? input.facilityName.trim().slice(0, 120)
+      typeof value.facilityName === "string" && value.facilityName.trim()
+        ? value.facilityName.trim().slice(0, 120)
         : "Imported facility",
     canvas: { width, height },
     items: recomputeZoneLinks(items),
@@ -175,4 +171,28 @@ export function createFacilityLayoutDocument(
     },
     items,
   };
+}
+
+/** Asks the server to read a floor plan. The items fit the canvas, or a default size without one. */
+export async function readLayoutImage(file: File, canvas?: { width: number; height: number }): Promise<PlacedItem[]> {
+  if (!LAYOUT_IMAGE_TYPES.includes(file.type)) throw new Error("Use a JPEG, PNG, or WebP image.");
+  if (file.size === 0 || file.size > MAX_LAYOUT_IMAGE_BYTES) throw new Error("The image must be smaller than 8 MB.");
+
+  const formData = new FormData();
+  formData.append("image", file);
+  if (canvas) {
+    formData.append("canvasWidth", String(canvas.width));
+    formData.append("canvasHeight", String(canvas.height));
+  }
+
+  const response = await fetch("/api/layouts", { method: "POST", body: formData });
+  const payload: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const message = isRecord(payload) && typeof payload.error === "string" ? payload.error : "";
+    throw new Error(message || "Failed to generate the facility layout.");
+  }
+  if (!isRecord(payload) || !Array.isArray(payload.items)) {
+    throw new Error("The layout generator returned an unusable JSON response.");
+  }
+  return payload.items;
 }

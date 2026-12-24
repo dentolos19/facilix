@@ -3,8 +3,8 @@ import { env } from "cloudflare:workers";
 import { and, count, desc, eq, getTableColumns, gte, like, lt, max, or } from "drizzle-orm";
 import { z } from "zod";
 
-import { describeMedia } from "#/lib/ai";
 import { DAILY_AI_MESSAGE, spendAiRequest } from "#/lib/ai-usage.server";
+import { describeMedia } from "#/lib/ai.server";
 import { assetUrl } from "#/lib/assets";
 import type { UiMediaEntry, UiPayload } from "#/lib/chat/ui";
 import { createDatabase, idList, schema } from "#/lib/database";

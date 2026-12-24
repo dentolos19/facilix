@@ -6,8 +6,6 @@
  * random knots, binary sensors hold a state for a block of ticks, and the battery drains on a weekly cycle.
  */
 
-type SimulationSensorStatus = "ok" | "degraded" | "offline" | "error";
-
 interface SimulationSensor {
   deviceId: string;
   sensorType: string;
@@ -16,7 +14,7 @@ interface SimulationSensor {
 }
 
 interface SimulationReading {
-  status: SimulationSensorStatus;
+  status: "ok" | "degraded";
   batteryPct: number;
   signalRssiDbm: number;
   value: number;
@@ -184,8 +182,7 @@ function batteryAt(deviceId: string, ms: number): number {
   return round(100 - progress * 90, 1);
 }
 
-function statusAt(deviceId: string, tick: number, batteryPct: number): SimulationSensorStatus {
-  if (batteryPct < 5) return "offline";
+function statusAt(deviceId: string, tick: number, batteryPct: number): SimulationReading["status"] {
   if (batteryPct < 15 || hashUnit(deviceId, "status", tick) < 0.005) return "degraded";
   return "ok";
 }

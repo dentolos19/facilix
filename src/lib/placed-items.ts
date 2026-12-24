@@ -2,7 +2,9 @@ import type { JsonObject } from "#/lib/json";
 
 export type LayerMove = "back" | "down" | "front" | "up";
 
-export type PlacedItemType = "Zone" | "CCTV" | "Sensor" | "Signal";
+export const PLACED_ITEM_TYPES = ["Zone", "CCTV", "Sensor", "Signal"] as const;
+
+export type PlacedItemType = (typeof PLACED_ITEM_TYPES)[number];
 
 export type IconShape =
   | "camera"

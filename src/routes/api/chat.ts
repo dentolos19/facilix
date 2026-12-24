@@ -10,8 +10,8 @@ import { createFileRoute } from "@tanstack/react-router";
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 
-import { createChatAdapter } from "#/lib/ai";
 import { DAILY_AI_MESSAGE, secondsUntilReset, spendAiRequest } from "#/lib/ai-usage.server";
+import { createChatAdapter } from "#/lib/ai.server";
 import { canAccessFacility, getAccess } from "#/lib/auth/guard";
 import { createChatTools } from "#/lib/chat";
 import { createDatabase, schema } from "#/lib/database";

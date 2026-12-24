@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import { canAccessAsset, getAccess } from "#/lib/auth/guard";
 import { createDatabase, schema } from "#/lib/database";
 import { isSampleAsset } from "#/lib/simulation/cctv";
-import { streamObject } from "#/lib/storage";
+import { streamObject } from "#/lib/storage.server";
 
 export const Route = createFileRoute("/assets/$id")({
   server: {

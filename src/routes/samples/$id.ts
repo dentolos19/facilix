@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 
 import { getAccess } from "#/lib/auth/guard";
 import { getSimulationStream, sampleLoopKey } from "#/lib/simulation/cctv";
-import { streamObject } from "#/lib/storage";
+import { streamObject } from "#/lib/storage.server";
 
 /** Serves a simulated CCTV feed's loop; the player maps the wall clock onto it. */
 export const Route = createFileRoute("/samples/$id")({

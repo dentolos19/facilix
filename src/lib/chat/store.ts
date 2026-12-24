@@ -5,7 +5,7 @@ import { createStore } from "@tanstack/react-store";
 import { ChatRefusedError, resolveChatError } from "#/lib/chat/errors";
 import { localChatPersistence } from "#/lib/chat/persistence";
 
-export interface FacilityChatState {
+interface FacilityChatState {
   messages: UIMessage[];
   isLoading: boolean;
   error: Error | undefined;

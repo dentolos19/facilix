@@ -37,7 +37,7 @@ describe("simulated sensors", () => {
         expect(reading.batteryPct).toBeLessThanOrEqual(100);
         expect(reading.signalRssiDbm).toBeGreaterThanOrEqual(-70);
         expect(reading.signalRssiDbm).toBeLessThanOrEqual(-50);
-        expect(["ok", "degraded", "offline"]).toContain(reading.status);
+        expect(["ok", "degraded"]).toContain(reading.status);
       }
     }
   });

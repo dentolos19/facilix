@@ -1,4 +1,4 @@
-export function parseRangeHeader(range: string | null, totalSize: number): { offset: number; length: number } | null {
+function parseRangeHeader(range: string | null, totalSize: number): { offset: number; length: number } | null {
   if (!range || !range.startsWith("bytes=")) return null;
   const spec = range.slice(6).split(",")[0]?.trim();
   if (!spec) return null;
