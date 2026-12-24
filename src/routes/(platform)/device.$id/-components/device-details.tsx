@@ -1,3 +1,4 @@
+import { getRouteApi } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { DetailList } from "#/components/detail-list";
@@ -6,7 +7,8 @@ import { DeviceStatusBadge } from "#/components/status-indicator";
 import type { DeviceDetail } from "#/lib/functions/facility";
 import { deviceProperties } from "#/lib/monitoring/device-properties";
 import { isMonitored } from "#/lib/monitoring/health";
-import { Route as DeviceRoute } from "#/routes/(platform)/device.$id/index";
+
+const route = getRouteApi("/(platform)/device/$id/");
 
 type DeviceTab = { id: string; label: string };
 
@@ -20,8 +22,8 @@ export function DeviceShell({
   device: DeviceDetail;
   tabs?: readonly DeviceTab[];
 }) {
-  const { tab } = DeviceRoute.useSearch();
-  const navigate = DeviceRoute.useNavigate();
+  const { tab } = route.useSearch();
+  const navigate = route.useNavigate();
   const firstTab = tabs?.[0].id ?? "";
   const activeTab = tabs?.some(({ id }) => id === tab) && tab ? tab : firstTab;
 

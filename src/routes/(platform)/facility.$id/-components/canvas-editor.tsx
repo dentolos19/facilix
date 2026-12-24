@@ -23,9 +23,9 @@ import { DEFAULT_ICON_SHAPES, type IconShape, type PlacedItem, type PlacedItemTy
 import { cn } from "#/lib/utils";
 
 import { STROKE_COLORS } from "../-helpers/constants";
-import { useResizeObserver } from "../-helpers/hooks";
 import { DEVICE_NAME_WIDTH, visibleNames, ZONE_NAME_GAP } from "../-helpers/map-names";
 import type { CanvasEditorProps } from "../-helpers/types";
+import { useResizeObserver } from "../-helpers/use-resize-observer";
 import { type CanvasColors, darkenHex, getCanvasColors, hexToRgba, lightenHex } from "../-helpers/utils";
 import { fitViewport, toMapPoint, type Viewport, zoomViewport } from "../-helpers/viewport";
 
