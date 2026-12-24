@@ -1,166 +1,160 @@
-import { ThermometerIcon, VideoIcon } from "lucide-react";
+import { CarIcon, ThermometerIcon, UserIcon } from "lucide-react";
 import { useState } from "react";
 
 import { severityStyle, StatusIcon, TONE_COLOR } from "#/components/status-indicator";
 import { cn } from "#/lib/utils";
 
-interface Room {
-  height: number;
-  name: string;
-  width: number;
-  x: number;
-  y: number;
-}
-
-const ROOMS: Room[] = [
-  { height: 100, name: "Admin", width: 150, x: 130, y: 40 },
-  { height: 100, name: "Dry Storage", width: 100, x: 280, y: 40 },
-  { height: 100, name: "Cold Room", width: 100, x: 380, y: 40 },
-  { height: 190, name: "Production", width: 350, x: 130, y: 140 },
-  { height: 130, name: "Loading Bay", width: 104, x: 480, y: 120 },
-];
-
-/** Things Facilix raises, each at the device that saw it. */
+/** What Facilix raises, each in the room where it happened. Positions are percentages of the picture. */
 const EVENTS = [
   {
     device: "Cold Room Temperature",
+    finding: "5.4°C",
     icon: ThermometerIcon,
     message: "Temperature is 5.4°C, above the limit of 4°C",
-    room: "Cold Room",
+    room: "2.71,39.17 16.05,51.33 27.84,38.92 14.57,27.69",
     severity: "warn",
-    x: 430,
-    y: 80,
+    x: 15.3,
+    y: 39.4,
   },
   {
     device: "Dry Storage Camera",
-    icon: VideoIcon,
-    message: "Restricted Area Protection: person entered the monitored area",
-    room: "Dry Storage",
+    finding: "Person",
+    icon: UserIcon,
+    message: "Someone entered a restricted area",
+    room: "16.05,51.33 30.51,64.51 42.18,51.06 27.84,38.92",
     severity: "error",
-    x: 330,
-    y: 80,
+    x: 29.1,
+    y: 51.5,
   },
   {
     device: "Loading Bay Camera",
-    icon: VideoIcon,
-    message: "Loading Bay Operations: 2 vehicles detected, which may be congestion",
-    room: "Loading Bay",
+    finding: "4 Vehicles",
+    icon: CarIcon,
+    message: "4 vehicles are waiting at the same time",
+    room: "51.72,83.85 63.17,94.28 88.68,58.01 77.69,49.57",
     severity: "warn",
-    x: 532,
-    y: 175,
+    x: 70.9,
+    y: 70.8,
   },
 ] as const;
 
-/** Devices with nothing to report. */
-const QUIET_DEVICES = [
-  { icon: VideoIcon, x: 205, y: 80 },
-  { icon: VideoIcon, x: 200, y: 260 },
-  { icon: ThermometerIcon, x: 410, y: 260 },
+const THEMES = [
+  { className: "dark:hidden", name: "light" },
+  { className: "hidden dark:block", name: "dark" },
 ];
 
 /** A made-up facility that shows how an event leads to its place on the map. */
-export function ExampleMap() {
-  const [selected, setSelected] = useState(0);
-  const current = EVENTS[selected];
+export function ExampleMap({ children }: { children: React.ReactNode }) {
+  const [selected, setSelected] = useState(1);
 
   return (
-    <figure className="border bg-card">
-      <svg
-        aria-label={`Example floor plan with ${current.device} marked in the ${current.room}.`}
-        className="block w-full border-b"
-        role="img"
-        viewBox="0 0 600 360"
-      >
-        <defs>
-          <pattern height="20" id="plan-grid" patternUnits="userSpaceOnUse" width="20">
-            <path className="stroke-border" d="M20 0H0V20" fill="none" strokeWidth="0.75" />
-          </pattern>
-        </defs>
-        <rect fill="url(#plan-grid)" height="360" width="600" />
-        <g className="stroke-muted-foreground/60" fill="none" strokeWidth="1.5">
-          <path d="M90 60V320M30 60V320" />
-          {Array.from({ length: 9 }, (_, index) => (
-            <path d={`M30 ${76 + index * 30}H90`} key={index} />
+    <div className="mx-auto max-w-6xl px-4 sm:px-6">
+      <div className="grid items-center gap-y-8 pt-12 sm:pt-16 lg:grid-cols-[27rem_minmax(0,1fr)] lg:pt-14">
+        <div className="relative z-10">{children}</div>
+        <div className="relative aspect-[1920/1221] sm:max-lg:mx-auto sm:max-lg:w-5/6 lg:-mr-[22%]">
+          {THEMES.map(({ className, name }) => (
+            <img
+              alt="A factory in 3D, with its rooms, machines, storage racks, and loading bay."
+              className={cn("absolute inset-0 size-full", className)}
+              height={1221}
+              key={name}
+              // The browser skips the picture of the theme that is not shown.
+              loading="lazy"
+              sizes="(min-width: 1024px) 56rem, 100vw"
+              src={`/facility-${name}.webp`}
+              srcSet={`/facility-${name}-small.webp 960w, /facility-${name}.webp 1920w`}
+              width={1920}
+            />
           ))}
-        </g>
-        {ROOMS.map(({ height, name, width, x, y }) => {
-          const isCurrent = name === current.room;
-          return (
-            <g key={name}>
-              <rect
-                className={isCurrent ? "" : "fill-card stroke-foreground"}
-                height={height}
-                style={
-                  isCurrent
-                    ? {
-                        fill: `color-mix(in oklab, ${TONE_COLOR[severityStyle(current.severity).tone]} 14%, var(--card))`,
-                        stroke: "var(--foreground)",
-                      }
-                    : undefined
-                }
-                strokeWidth="3"
-                width={width}
-                x={x}
-                y={y}
+          <svg
+            aria-hidden
+            className="absolute inset-0 size-full overflow-visible"
+            preserveAspectRatio="none"
+            viewBox="0 0 100 100"
+          >
+            {EVENTS.map(({ device, room, severity }, index) => (
+              <polygon
+                className={cn("transition-opacity duration-300", index !== selected && "opacity-0")}
+                fill={TONE_COLOR[severityStyle(severity).tone]}
+                fillOpacity="0.3"
+                key={device}
+                points={room}
+                stroke={TONE_COLOR[severityStyle(severity).tone]}
+                strokeWidth="2"
+                vectorEffect="non-scaling-stroke"
               />
-              <text
-                className="fill-foreground font-heading"
-                fontSize="12.5"
-                textAnchor="middle"
-                x={x + width / 2}
-                y={y + height - 14}
-              >
-                {name}
-              </text>
-            </g>
-          );
-        })}
-        {QUIET_DEVICES.map(({ icon: Icon, x, y }) => (
-          <g key={`${x}-${y}`}>
-            <circle className="fill-card stroke-muted-foreground" cx={x} cy={y} r="13" strokeWidth="1.5" />
-            <Icon className="text-muted-foreground" height="14" width="14" x={x - 7} y={y - 7} />
-          </g>
-        ))}
-        {EVENTS.map(({ device, icon: Icon, severity, x, y }, index) => {
-          const color = TONE_COLOR[severityStyle(severity).tone];
-          return (
-            <g key={device}>
-              {index === selected ? (
-                <circle cx={x} cy={y} fill="none" r="21" stroke={color} strokeDasharray="4 3" strokeWidth="2" />
-              ) : null}
-              <circle cx={x} cy={y} fill={color} r="14" />
-              <Icon color="var(--card)" height="15" width="15" x={x - 7.5} y={y - 7.5} />
-            </g>
-          );
-        })}
-      </svg>
-      <ul className="divide-y">
-        {EVENTS.map(({ device, message, severity }, index) => {
-          const style = severityStyle(severity);
-          return (
-            <li key={device}>
+            ))}
+          </svg>
+          {EVENTS.map(({ device, finding, icon: Icon, severity, x, y }, index) => {
+            const color = TONE_COLOR[severityStyle(severity).tone];
+            const isSelected = index === selected;
+            return (
+              // The list below holds the same choices for keyboards and screen readers.
               <button
-                aria-pressed={index === selected}
+                aria-hidden
                 className={cn(
-                  "flex min-h-14 w-full items-start gap-3 px-4 py-2.5 text-left outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-                  index === selected && "bg-muted",
+                  "group absolute flex -translate-x-1/2 -translate-y-full cursor-pointer flex-col items-center",
+                  isSelected && "z-10",
                 )}
+                key={device}
                 onClick={() => setSelected(index)}
+                style={{ left: `${x}%`, top: `${y}%` }}
+                tabIndex={-1}
                 type="button"
               >
-                <StatusIcon aria-label={style.label} className="mt-0.5" style={style} />
-                <span className="min-w-0">
-                  <span className="block text-sm leading-snug font-medium">{message}</span>
-                  <span className="mt-0.5 block text-xs text-muted-foreground">{device}</span>
+                <span
+                  className="flex animate-in flex-col items-center duration-300 fill-mode-both fade-in slide-in-from-top-4"
+                  style={{ animationDelay: `${200 + index * 100}ms` }}
+                >
+                  <span
+                    className="flex h-8 items-center gap-1.5 border-2 px-2 font-mono text-sm font-medium whitespace-nowrap transition-colors duration-200"
+                    style={{
+                      backgroundColor: isSelected ? color : "var(--card)",
+                      borderColor: color,
+                      color: isSelected ? "var(--background)" : "var(--foreground)",
+                    }}
+                  >
+                    <Icon className="size-4" style={isSelected ? undefined : { color }} />
+                    <span className="max-sm:hidden">{finding}</span>
+                  </span>
+                  <span className="h-5 w-0.5 sm:h-8" style={{ backgroundColor: color }} />
                 </span>
               </button>
-            </li>
-          );
-        })}
-      </ul>
-      <figcaption className="border-t px-4 py-2.5 text-xs text-muted-foreground">
-        A made-up facility. Choose an event to find it on the map.
-      </figcaption>
-    </figure>
+            );
+          })}
+        </div>
+      </div>
+
+      <figure className="mt-8 pb-12 lg:mt-6 lg:pb-16">
+        <ul className="grid border md:grid-cols-3">
+          {EVENTS.map(({ device, message, severity }, index) => {
+            const style = severityStyle(severity);
+            const isSelected = index === selected;
+            return (
+              <li className="border-b last:border-b-0 md:border-r md:border-b-0 md:last:border-r-0" key={device}>
+                <button
+                  aria-pressed={isSelected}
+                  className={cn(
+                    "relative flex size-full min-h-14 cursor-pointer items-start gap-3 bg-background px-4 py-3.5 text-left transition-colors outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                    isSelected && "bg-muted hover:bg-muted",
+                  )}
+                  onClick={() => setSelected(index)}
+                  type="button"
+                >
+                  <StatusIcon aria-label={style.label} className="mt-0.5" style={style} />
+                  <span className="min-w-0">
+                    <span className="block text-sm leading-snug font-medium">{message}</span>
+                    <span className="mt-1 block text-xs text-muted-foreground">{device}</span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        <figcaption className="mt-3 text-xs text-muted-foreground">
+          A made-up facility. Choose an event to find it on the map.
+        </figcaption>
+      </figure>
+    </div>
   );
 }

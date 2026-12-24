@@ -80,41 +80,29 @@ function Home() {
       </header>
 
       <main className="flex-1 [view-transition-name:content]">
-        <section className="mx-auto grid max-w-6xl items-center gap-10 px-4 py-12 sm:px-6 md:py-16 lg:grid-cols-2 lg:gap-14 lg:py-20">
-          <div>
-            <h1 className="font-heading text-[1.75rem] leading-[1.15] font-bold tracking-tight text-balance sm:text-4xl sm:leading-[1.15]">
+        <section className="overflow-hidden">
+          <ExampleMap>
+            <h1 className="font-heading text-[2.125rem] leading-[1.1] font-bold tracking-tighter text-balance sm:text-5xl sm:leading-[1.1] lg:text-[3.25rem]">
               Your whole factory floor on one map
             </h1>
-            <p className="mt-5 max-w-lg text-base leading-relaxed text-muted-foreground md:text-lg md:leading-relaxed">
+            <p className="mt-5 max-w-md text-base leading-relaxed text-muted-foreground md:text-lg md:leading-relaxed lg:max-w-sm">
               Facilix puts cameras and sensors on a map of your facility, so you see what happened, where, and the
               evidence for it.
             </p>
-            <div className="mt-8 flex flex-wrap gap-3">
+            <Button asChild className="mt-8" size="xl">
               {session ? (
-                <Button asChild size="xl">
-                  <Link to="/dashboard">
-                    Open Dashboard
-                    <ArrowRightIcon data-icon="inline-end" />
-                  </Link>
-                </Button>
+                <Link to="/dashboard">
+                  Open Dashboard
+                  <ArrowRightIcon data-icon="inline-end" />
+                </Link>
               ) : (
-                <>
-                  <Button asChild size="xl">
-                    <Link search={{ mode: "register" }} to="/auth">
-                      Map Your Factory
-                      <ArrowRightIcon data-icon="inline-end" />
-                    </Link>
-                  </Button>
-                  <Button asChild size="xl" variant="outline">
-                    <Link search={{ mode: "login" }} to="/auth">
-                      Sign In
-                    </Link>
-                  </Button>
-                </>
+                <Link search={{ mode: "register" }} to="/auth">
+                  Map Your Factory
+                  <ArrowRightIcon data-icon="inline-end" />
+                </Link>
               )}
-            </div>
-          </div>
-          <ExampleMap />
+            </Button>
+          </ExampleMap>
         </section>
 
         <section className="border-t">
