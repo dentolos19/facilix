@@ -7,15 +7,6 @@ import { requireFacilityAccess } from "#/lib/functions/access";
 import { handleErrors } from "#/lib/functions/middleware";
 import { type FacilitySettings, normalizeFacilitySettings } from "#/lib/monitoring/event-types";
 
-// ─── Types ─────────────────────────────────────────────────────────────────
-
-export interface FacilitySettingsRow {
-  facilityId: string;
-  settings: FacilitySettings;
-}
-
-// ─── Server functions ──────────────────────────────────────────────────────
-
 /**
  * Get the settings for a facility. Returns defaults for missing or invalid
  * settings so callers never have to handle null.
@@ -26,7 +17,7 @@ export const getFacilitySettings = createServerFn({ method: "GET" })
     if (!data.facilityId) throw new Error("Facility ID is required");
     return data;
   })
-  .handler(async ({ data }): Promise<FacilitySettingsRow> => {
+  .handler(async ({ data }): Promise<FacilitySettings> => {
     const db = createDatabase(env.DATABASE);
     await requireFacilityAccess(data.facilityId);
     const [row] = await db
@@ -35,10 +26,7 @@ export const getFacilitySettings = createServerFn({ method: "GET" })
       .where(eq(schema.facility.id, data.facilityId))
       .limit(1);
 
-    return {
-      facilityId: data.facilityId,
-      settings: normalizeFacilitySettings(row?.settings ?? undefined),
-    };
+    return normalizeFacilitySettings(row?.settings);
   });
 
 /**
@@ -55,15 +43,11 @@ export const saveFacilitySettings = createServerFn({ method: "POST" })
     }
     return data;
   })
-  .handler(async ({ data }): Promise<FacilitySettingsRow> => {
+  .handler(async ({ data }): Promise<void> => {
     const db = createDatabase(env.DATABASE);
     await requireFacilityAccess(data.facilityId);
-    const normalized = normalizeFacilitySettings(data.settings);
-
-    await db.update(schema.facility).set({ settings: normalized }).where(eq(schema.facility.id, data.facilityId));
-
-    return {
-      facilityId: data.facilityId,
-      settings: normalized,
-    };
+    await db
+      .update(schema.facility)
+      .set({ settings: normalizeFacilitySettings(data.settings) })
+      .where(eq(schema.facility.id, data.facilityId));
   });

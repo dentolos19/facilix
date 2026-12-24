@@ -12,13 +12,15 @@ import { type DeviceStatus, loadDeviceStatuses } from "#/lib/monitoring/device-s
 import { loadMonitoringStatus } from "#/lib/monitoring/monitoring-status.server";
 import {
   type CanvasLayoutData,
+  type DeviceRow,
   type PlacedItem,
   type PlacedItemType,
   toCanvasData,
   toDevicePayloads,
   toZonePayloads,
+  type ZoneRow,
 } from "#/lib/placed-items";
-import { isSampleAsset } from "#/lib/simulation/cctv";
+import { deleteUnusedAssets } from "#/lib/retention";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────
 
@@ -39,67 +41,20 @@ async function insertFacility(
   devices: Array<typeof schema.facilityDevice.$inferInsert>,
 ) {
   const db = createDatabase(env.DATABASE);
-  const [[row]] = await db.batch([
-    db.insert(schema.facility).values(facility).returning(),
+  await db.batch([
+    db.insert(schema.facility).values(facility),
     db.insert(schema.facilityMember).values({ facilityId: facility.id, userId }),
     ...inChunks(zones, (chunk) => db.insert(schema.facilityZone).values(chunk)),
     ...inChunks(devices, (chunk) => db.insert(schema.facilityDevice).values(chunk)),
   ]);
-  return toFacilityRow(row);
-}
-
-function toFacilityRow(f: typeof schema.facility.$inferSelect, isMember = true): FacilityRow {
-  return {
-    id: f.id,
-    name: f.name,
-    data: f.data,
-    isMember,
-    createdAt: f.createdAt,
-    updatedAt: f.updatedAt,
-  };
+  return { id: facility.id, name: facility.name };
 }
 
 // ─── Exported types ───────────────────────────────────────────────────────
 
-export type FacilityRow = {
-  id: string;
-  name: string;
-  data: CanvasLayoutData;
-  isMember: boolean;
-  createdAt: Date;
-  updatedAt: Date;
-};
+export type FacilityRow = Pick<typeof schema.facility.$inferSelect, "data" | "id" | "name"> & { isMember: boolean };
 
-export interface ZoneRow {
-  id: string;
-  name: string;
-  data: JsonObject;
-  notes: string;
-}
-
-export interface DeviceRow {
-  id: string;
-  zoneId: string | null;
-  name: string;
-  type: PlacedItemType;
-  status: string;
-  data: JsonObject;
-  notes: string;
-}
-
-export interface FacilitySnapshot {
-  id: string;
-  name: string;
-  canvasData: CanvasLayoutData;
-  zones: ZoneRow[];
-  devices: DeviceRow[];
-  /** What each device is doing now. Never saved with the layout. */
-  deviceStatuses: Record<string, DeviceStatus>;
-  createdAt: Date;
-  updatedAt: Date;
-}
-
-export interface SaveInput {
+interface SaveInput {
   facilityId: string;
   name: string;
   canvasData: CanvasLayoutData;
@@ -112,38 +67,31 @@ export interface SaveInput {
 export const getFacilities = createServerFn({ method: "GET" })
   .middleware([handleErrors])
   .validator((data?: { includeAll?: boolean }) => data)
-  .handler(async ({ data }) => {
+  .handler(async ({ data }): Promise<FacilityRow[]> => {
     const db = createDatabase(env.DATABASE);
     const ctx = await getAccessContext();
 
     if (!ctx) return [];
 
+    const columns = { data: schema.facility.data, id: schema.facility.id, name: schema.facility.name };
     if (ctx.isAdmin && data?.includeAll) {
       const [facilities, memberships] = await Promise.all([
-        db.select().from(schema.facility),
+        db.select(columns).from(schema.facility),
         db
           .select({ facilityId: schema.facilityMember.facilityId })
           .from(schema.facilityMember)
           .where(eq(schema.facilityMember.userId, ctx.userId)),
       ]);
       const memberFacilityIds = new Set(memberships.map((membership) => membership.facilityId));
-      return facilities.map((facility) => toFacilityRow(facility, memberFacilityIds.has(facility.id)));
+      return facilities.map((facility) => ({ ...facility, isMember: memberFacilityIds.has(facility.id) }));
     }
 
     const facilities = await db
-      .select({
-        id: schema.facility.id,
-        name: schema.facility.name,
-        data: schema.facility.data,
-        settings: schema.facility.settings,
-        createdAt: schema.facility.createdAt,
-        updatedAt: schema.facility.updatedAt,
-      })
+      .select(columns)
       .from(schema.facility)
       .innerJoin(schema.facilityMember, eq(schema.facility.id, schema.facilityMember.facilityId))
       .where(eq(schema.facilityMember.userId, ctx.userId));
-
-    return facilities.map((facility) => toFacilityRow(facility));
+    return facilities.map((facility) => ({ ...facility, isMember: true }));
   });
 
 export const createFacility = createServerFn({ method: "POST" })
@@ -196,11 +144,7 @@ export const duplicateFacility = createServerFn({ method: "POST" })
       db.select().from(schema.facilityDevice).where(eq(schema.facilityDevice.facilityId, data.id)),
     ]);
 
-    const idMap = new Map<string, string>();
-    const allItems = [...sourceZones.map((z) => z.id), ...sourceDevices.map((d) => d.id)];
-    for (const oldId of allItems) {
-      idMap.set(oldId, crypto.randomUUID());
-    }
+    const idMap = new Map([...sourceZones, ...sourceDevices].map((item) => [item.id, crypto.randomUUID()]));
 
     const remappedData: CanvasLayoutData = {
       version: 1,
@@ -257,31 +201,22 @@ export const loadFacility = createServerFn({ method: "GET" })
       loadMonitoringStatus(data.id),
     ]);
 
-    const snapshot: FacilitySnapshot = {
-      id: fac.id,
+    return {
       name: fac.name,
       canvasData: fac.data,
-      zones: zones.map((z) => ({
-        id: z.id,
-        name: z.name,
-        data: z.data,
-        notes: z.notes ?? "",
+      zones: zones.map(({ data, id, name, notes }) => ({ data, id, name, notes: notes ?? "" })),
+      devices: devices.map(({ data, id, name, notes, status, type, zoneId }) => ({
+        data,
+        id,
+        name,
+        notes: notes ?? "",
+        status,
+        type,
+        zoneId,
       })),
-      devices: devices.map((d) => ({
-        id: d.id,
-        zoneId: d.zoneId,
-        name: d.name,
-        type: d.type as PlacedItemType,
-        status: d.status,
-        data: d.data,
-        notes: d.notes ?? "",
-      })),
+      /** What each device is doing now. Never saved with the layout. */
       deviceStatuses: Object.fromEntries(await loadDeviceStatuses(db, data.id, devices, monitoring)),
-      createdAt: fac.createdAt,
-      updatedAt: fac.updatedAt,
     };
-
-    return snapshot;
   });
 
 /** What each of a facility's devices is doing now, for a page that stays open. */
@@ -315,7 +250,7 @@ export const getDeviceStatuses = createServerFn({ method: "GET" })
  * - Updates facilities.data with canvas-layout metadata only.
  * - Upserts / deletes zone rows to match the incoming zones array.
  * - Upserts / deletes device rows to match the incoming devices array, preserving
- *   IDs so device_event FK references stay valid.
+ *   IDs so events, readings, and recordings keep their device.
  */
 export const saveFacility = createServerFn({ method: "POST" })
   .middleware([handleErrors])
@@ -453,16 +388,12 @@ export const saveFacility = createServerFn({ method: "POST" })
           }),
       ),
     ]);
-
-    // Return the updated snapshot
-    return loadFacility({ data: { id: data.facilityId } });
   });
 
 export interface DeviceDetail {
   id: string;
   facilityId: string;
   facilityName: string;
-  zoneId: string | null;
   zoneName: string | null;
   name: string;
   type: PlacedItemType;
@@ -483,40 +414,27 @@ export const getDevice = createServerFn({ method: "GET" })
   .handler(async ({ data }) => {
     const db = createDatabase(env.DATABASE);
 
-    const [device] = await db
-      .select()
+    const [found] = await db
+      .select({ device: schema.facilityDevice, facilityName: schema.facility.name, zoneName: schema.facilityZone.name })
       .from(schema.facilityDevice)
+      .innerJoin(schema.facility, eq(schema.facility.id, schema.facilityDevice.facilityId))
+      .leftJoin(schema.facilityZone, eq(schema.facilityZone.id, schema.facilityDevice.zoneId))
       .where(eq(schema.facilityDevice.id, data.id))
       .limit(1);
+    if (!found) throw new HttpError(404, "Device not found.");
 
-    if (!device) throw new HttpError(404, "Device not found.");
-
+    const { device, facilityName, zoneName } = found;
     await requireFacilityAccess(device.facilityId);
-
-    const [[fac], [zone], statuses] = await Promise.all([
-      db
-        .select({ name: schema.facility.name })
-        .from(schema.facility)
-        .where(eq(schema.facility.id, device.facilityId))
-        .limit(1),
-      db
-        .select({ name: schema.facilityZone.name })
-        .from(schema.facilityZone)
-        .where(eq(schema.facilityZone.id, device.zoneId ?? ""))
-        .limit(1),
-      loadMonitoringStatus(device.facilityId).then((monitoring) =>
-        loadDeviceStatuses(db, device.facilityId, [device], monitoring),
-      ),
-    ]);
+    const monitoring = await loadMonitoringStatus(device.facilityId);
+    const statuses = await loadDeviceStatuses(db, device.facilityId, [device], monitoring);
 
     return {
       id: device.id,
       facilityId: device.facilityId,
-      facilityName: fac?.name ?? "Unknown Facility",
-      zoneId: device.zoneId,
-      zoneName: zone?.name ?? null,
+      facilityName,
+      zoneName,
       name: device.name,
-      type: device.type as PlacedItemType,
+      type: device.type,
       status: statuses.get(device.id) ?? "unknown",
       data: device.data,
       notes: device.notes ?? "",
@@ -560,11 +478,6 @@ export const deleteFacility = createServerFn({ method: "POST" })
         .where(eq(schema.facilityEvent.facilityId, data.id)),
     ]);
 
-    const facilityAssetIds = new Set<string>();
-    for (const s of segments) facilityAssetIds.add(s.assetId);
-    for (const f of frames) facilityAssetIds.add(f.assetId);
-    for (const a of events) facilityAssetIds.add(a.assetId);
-
     // 3. Delete facility-owned rows in dependency order (batch = transactional)
     await env.DATABASE.batch([
       env.DATABASE.prepare("DELETE FROM video_frames WHERE facility_id = ?").bind(data.id),
@@ -581,30 +494,9 @@ export const deleteFacility = createServerFn({ method: "POST" })
       env.DATABASE.prepare("DELETE FROM facilities WHERE id = ?").bind(data.id),
     ]);
 
-    // 4. Delete the assets that nothing references anymore. Shared samples belong to every facility, never to one.
-    const candidates = [...facilityAssetIds].filter((id) => !isSampleAsset(id));
-    if (candidates.length > 0) {
-      const ids = idList(candidates);
-      const references = await Promise.all([
-        db
-          .select({ assetId: schema.videoSegment.assetId })
-          .from(schema.videoSegment)
-          .where(inArray(schema.videoSegment.assetId, ids)),
-        db
-          .select({ assetId: schema.videoFrame.assetId })
-          .from(schema.videoFrame)
-          .where(inArray(schema.videoFrame.assetId, ids)),
-        db
-          .select({ assetId: schema.eventAttachment.assetId })
-          .from(schema.eventAttachment)
-          .where(inArray(schema.eventAttachment.assetId, ids)),
-      ]);
-      const referenced = new Set(references.flat().map((row) => row.assetId));
-      const orphans = candidates.filter((id) => !referenced.has(id));
-      // R2 deletes at most 1,000 objects per call.
-      for (let i = 0; i < orphans.length; i += 1000) await env.BUCKET.delete(orphans.slice(i, i + 1000));
-      if (orphans.length > 0) await db.delete(schema.asset).where(inArray(schema.asset.id, idList(orphans)));
-    }
-
-    return { success: true };
+    // 4. Delete the assets that nothing references anymore
+    await deleteUnusedAssets(
+      env,
+      [...segments, ...frames, ...events].map(({ assetId }) => assetId),
+    );
   });

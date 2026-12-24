@@ -216,7 +216,8 @@ test("large facilities can be created, copied, and saved", async () => {
     id: `device-${index}`,
     zoneId: `zone-${index % 30}`,
   }));
-  const saved = await saveFacility({ data: request });
+  await saveFacility({ data: request });
+  const saved = await loadFacility({ data: { id: request.facilityId } });
   expect(saved.zones).toHaveLength(30);
   expect(saved.devices).toHaveLength(60);
   expect(saved.devices.find(({ id }) => id === "device-31")?.zoneId).toBe("zone-1");

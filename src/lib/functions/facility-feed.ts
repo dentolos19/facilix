@@ -25,7 +25,6 @@ export interface FeedSensorDevice {
   id: string;
   name: string;
   status: DeviceStatus;
-  sensorType: string;
   threshold: number | null;
   unit: string;
   /** The last reading, or nothing when the sensor has never reported. */
@@ -39,8 +38,6 @@ export interface FeedSensorDevice {
 }
 
 export interface FacilityFeedData {
-  facilityId: string;
-  facilityName: string;
   cctvDevices: FeedCctvDevice[];
   sensorDevices: FeedSensorDevice[];
   feedLayout: FeedLayouts;
@@ -80,34 +77,35 @@ export const getFacilityFeed = createServerFn({ method: "GET" })
     const db = createDatabase(env.DATABASE);
     await requireFacilityAccess(data.facilityId);
 
-    const [facility, devices, zones, monitoring] = await Promise.all([
-      db.select().from(schema.facility).where(eq(schema.facility.id, data.facilityId)).limit(1),
+    const [[facility], devices, zones, monitoring] = await Promise.all([
+      db
+        .select({ data: schema.facility.data })
+        .from(schema.facility)
+        .where(eq(schema.facility.id, data.facilityId))
+        .limit(1),
       db.select().from(schema.facilityDevice).where(eq(schema.facilityDevice.facilityId, data.facilityId)),
-      db.select().from(schema.facilityZone).where(eq(schema.facilityZone.facilityId, data.facilityId)),
+      db
+        .select({ id: schema.facilityZone.id, name: schema.facilityZone.name })
+        .from(schema.facilityZone)
+        .where(eq(schema.facilityZone.facilityId, data.facilityId)),
       loadMonitoringStatus(data.facilityId),
     ]);
 
-    const zoneNameMap = new Map(zones.map((z) => [z.id, z.name]));
-
-    const facilityName = facility[0]?.name ?? "Unknown Facility";
     const statuses = await loadDeviceStatuses(db, data.facilityId, devices, monitoring);
+    const zoneNames = new Map(zones.map((zone) => [zone.id, zone.name]));
+    const summary = (device: (typeof devices)[number]) => ({
+      id: device.id,
+      name: device.name,
+      status: statuses.get(device.id) ?? "unknown",
+      zoneName: zoneNames.get(device.zoneId ?? "") ?? null,
+    });
 
-    // ── CCTV devices ──────────────────────────────────────────────────────
     const cctvDevices: FeedCctvDevice[] = devices
-      .filter((d) => d.type === "CCTV")
-      .map((d) => {
-        const props = (d.data ?? {}) as Record<string, unknown>;
-        return {
-          id: d.id,
-          name: d.name,
-          status: statuses.get(d.id) ?? "unknown",
-          simulationStream: String(props.simulationStream ?? ""),
-          zoneName: d.zoneId ? (zoneNameMap.get(d.zoneId) ?? null) : null,
-        };
-      });
-
-    // ── Sensor devices with latest readings ───────────────────────────────
-    const sensorDeviceRows = devices.filter((d) => d.type === "Sensor");
+      .filter((device) => device.type === "CCTV")
+      .map((device) => ({
+        ...summary(device),
+        simulationStream: String(device.data.simulationStream ?? ""),
+      }));
 
     // SQLite takes the other columns of a `max()` query from the row that holds the maximum.
     const latestReadings = await db
@@ -117,35 +115,28 @@ export const getFacilityFeed = createServerFn({ method: "GET" })
       .groupBy(schema.sensorReading.deviceId);
     const latestByDevice = new Map(latestReadings.map((reading) => [reading.deviceId, reading]));
 
-    const sensorDevices: FeedSensorDevice[] = sensorDeviceRows.map((d) => {
-      const props = (d.data ?? {}) as Record<string, unknown>;
-      const reading = latestByDevice.get(d.id);
-      return {
-        id: d.id,
-        name: d.name,
-        status: statuses.get(d.id) ?? "unknown",
-        sensorType: String(props.sensorType ?? "unknown"),
-        threshold: Number(props.threshold) > 0 ? Number(props.threshold) : null,
-        unit: String(props.unit ?? reading?.unit ?? ""),
-        value: reading?.value ?? null,
-        secondaryValue: reading?.secondaryValue ?? null,
-        secondaryUnit: reading?.secondaryUnit ?? null,
-        batteryPct: reading?.batteryPct ?? null,
-        signalRssiDbm: reading?.signalRssiDbm ?? null,
-        timestamp: reading?.timestamp.toISOString() ?? null,
-        zoneName: d.zoneId ? (zoneNameMap.get(d.zoneId) ?? null) : null,
-      };
-    });
-
-    // ── Feed layout (stored in facility.data.analyticsFeedGrid) ────────────
-    const feedLayout = facility[0]?.data?.analyticsFeedGrid?.layouts ?? {};
+    const sensorDevices: FeedSensorDevice[] = devices
+      .filter((device) => device.type === "Sensor")
+      .map((device) => {
+        const threshold = Number(device.data.threshold);
+        const reading = latestByDevice.get(device.id);
+        return {
+          ...summary(device),
+          threshold: threshold > 0 ? threshold : null,
+          unit: String(device.data.unit ?? reading?.unit ?? ""),
+          value: reading?.value ?? null,
+          secondaryValue: reading?.secondaryValue ?? null,
+          secondaryUnit: reading?.secondaryUnit ?? null,
+          batteryPct: reading?.batteryPct ?? null,
+          signalRssiDbm: reading?.signalRssiDbm ?? null,
+          timestamp: reading?.timestamp.toISOString() ?? null,
+        };
+      });
 
     return {
-      facilityId: data.facilityId,
-      facilityName,
       cctvDevices,
       sensorDevices,
-      feedLayout,
+      feedLayout: facility?.data.analyticsFeedGrid?.layouts ?? {},
     } satisfies FacilityFeedData;
   });
 
@@ -171,6 +162,4 @@ export const saveFacilityFeedLayout = createServerFn({ method: "POST" })
       .update(schema.facility)
       .set({ data: sql`json_set(${schema.facility.data}, '$.analyticsFeedGrid', json(${grid}))` })
       .where(eq(schema.facility.id, data.facilityId));
-
-    return { success: true };
   });

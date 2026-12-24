@@ -24,7 +24,7 @@ export const getFacilityMembers = createServerFn({ method: "GET" })
     const db = createDatabase(env.DATABASE);
     await requireFacilityAccess(data.facilityId);
 
-    const rows = await db
+    return db
       .select({
         userId: schema.facilityMember.userId,
         userName: schema.user.name,
@@ -34,8 +34,6 @@ export const getFacilityMembers = createServerFn({ method: "GET" })
       .from(schema.facilityMember)
       .innerJoin(schema.user, eq(schema.facilityMember.userId, schema.user.id))
       .where(eq(schema.facilityMember.facilityId, data.facilityId));
-
-    return rows;
   });
 
 export const addFacilityMember = createServerFn({ method: "POST" })
@@ -63,8 +61,6 @@ export const addFacilityMember = createServerFn({ method: "POST" })
       .onConflictDoNothing()
       .returning({ userId: schema.facilityMember.userId });
     if (added.length === 0) throw new HttpError(409, "This person is already a member.");
-
-    return { success: true };
   });
 
 export const removeFacilityMember = createServerFn({ method: "POST" })
@@ -94,6 +90,4 @@ export const removeFacilityMember = createServerFn({ method: "POST" })
     } catch (error) {
       logError("observer_disconnect_failed", error, { facilityId: data.facilityId, userId: data.userId });
     }
-
-    return { success: true };
   });

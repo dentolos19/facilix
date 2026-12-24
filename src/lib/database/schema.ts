@@ -4,7 +4,7 @@ import { index, integer, real, sqliteTable, text, uniqueIndex } from "drizzle-or
 import type { JsonObject } from "#/lib/json";
 import type { FacilitySettings } from "#/lib/monitoring/event-types";
 import type { WorkflowDetection } from "#/lib/monitoring/roboflow";
-import type { CanvasLayoutData } from "#/lib/placed-items";
+import type { CanvasLayoutData, PlacedItemType } from "#/lib/placed-items";
 
 export const asset = sqliteTable("assets", {
   id: text("id")
@@ -177,7 +177,7 @@ export const facilityDevice = sqliteTable("facility_devices", {
     .references(() => facility.id, { onDelete: "cascade" }),
   zoneId: text("zone_id").references(() => facilityZone.id, { onDelete: "set null" }),
   name: text("name").notNull(),
-  type: text("type").notNull(),
+  type: text("type").$type<PlacedItemType>().notNull(),
   status: text("status").notNull(),
   data: text("data", { mode: "json" }).$type<JsonObject>().notNull(),
   notes: text("notes"),
@@ -326,7 +326,7 @@ export const facilityProcess = sqliteTable(
 
 /**
  * Sensor readings persisted for history and latest-value queries.
- * Each reading from the monitoring container gets a row here.
+ * Each value the monitor reads gets a row here.
  */
 export const sensorReading = sqliteTable(
   "sensor_readings",
@@ -358,8 +358,7 @@ export const sensorReading = sqliteTable(
 );
 
 /**
- * Idempotency tracking for monitoring API (segment uploads).
- * Prevents duplicate processing on network retry.
+ * Once kept uploads from being processed twice. Nothing writes to it anymore, and `src/lib/retention.ts` empties it.
  */
 export const idempotencyKey = sqliteTable(
   "idempotency_keys",

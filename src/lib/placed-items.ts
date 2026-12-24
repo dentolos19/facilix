@@ -127,8 +127,8 @@ export const DEFAULT_SIZES: Record<PlacedItemType, { width: number; height: numb
   Signal: { width: 36, height: 36 },
 };
 
-/** A device row, or a zone row in the same form. */
-interface PlacedItemRow {
+/** The columns of a device row that the editor loads and saves. */
+export interface DeviceRow {
   id: string;
   name: string;
   type: PlacedItemType;
@@ -137,6 +137,8 @@ interface PlacedItemRow {
   notes: string;
   zoneId: string | null;
 }
+
+export type ZoneRow = Pick<DeviceRow, "data" | "id" | "name" | "notes">;
 
 // ─── Mappers ──────────────────────────────────────────────────────────────
 
@@ -221,14 +223,10 @@ export function reorderItem(items: PlacedItem[], id: string, move: LayerMove): P
 }
 
 /** Reconstruct PlacedItem[] from canvas layout + zone rows + device rows. */
-export function fromSnapshot(
-  layout: CanvasLayoutData,
-  zones: Pick<PlacedItemRow, "data" | "id" | "name" | "notes">[],
-  devices: PlacedItemRow[],
-): PlacedItem[] {
+export function fromSnapshot(layout: CanvasLayoutData, zones: ZoneRow[], devices: DeviceRow[]): PlacedItem[] {
   const layoutById = new Map(layout.items.map((item) => [item.id, item]));
   const order = new Map(layout.items.map((item, index) => [item.id, index]));
-  const rows: PlacedItemRow[] = [
+  const rows: DeviceRow[] = [
     ...zones.map((zone) => ({ ...zone, status: "—", type: "Zone" as const, zoneId: null })),
     ...devices,
   ];

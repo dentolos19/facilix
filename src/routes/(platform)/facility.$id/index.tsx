@@ -189,7 +189,7 @@ function FacilityPage({ facilityId }: { facilityId: string }) {
         ]);
         if (isCanceled) return;
         setName(snapshot.name);
-        setSettings(saved.settings);
+        setSettings(saved);
         setStatuses(snapshot.deviceStatuses);
         // An empty map says what to do first, so phones open on it.
         if (snapshot.zones.length + snapshot.devices.length === 0) setPane("map");
