@@ -3,7 +3,6 @@ import { describe, expect, test } from "bun:test";
 import {
   getSimulationStream,
   listSimulationStreams,
-  loopOffsetSec,
   sampleChunkFrames,
   sampleChunkIndex,
   sampleChunkKey,
@@ -46,7 +45,7 @@ describe("clock", () => {
         const chunk = sampleChunkIndex(stream, startMs);
         expect(chunk).toBeGreaterThanOrEqual(0);
         expect(chunk).toBeLessThan(stream.chunkCount);
-        expect(loopOffsetSec(stream.periodSec, startMs)).toBeCloseTo(chunk * SEGMENT_SEC, 6);
+        expect((startMs / 1000) % stream.periodSec).toBeCloseTo(chunk * SEGMENT_SEC, 6);
       }
     }
   });

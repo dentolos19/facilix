@@ -11,7 +11,7 @@ import { type DeviceStatus, loadDeviceStatuses } from "#/lib/monitoring/device-s
 import { loadMonitoringStatus } from "#/lib/monitoring/monitoring-status.server";
 import type { FeedLayouts } from "#/routes/(platform)/facility.$id/-helpers/types";
 
-export type { FeedGridLayoutItem, FeedLayouts } from "#/routes/(platform)/facility.$id/-helpers/types";
+export type { FeedLayouts } from "#/routes/(platform)/facility.$id/-helpers/types";
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 

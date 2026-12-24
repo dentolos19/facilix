@@ -153,8 +153,6 @@ const MAX_ALERT_LENGTH = 500;
 const MAX_SCENE_ALERTS = 20;
 export const DEFAULT_COUNTING_OPERATOR = "gte" as const;
 export const DEFAULT_COUNTING_THRESHOLD = 1;
-export const DEFAULT_SEGMENT_PROMPT =
-  "Review the complete CCTV video segment for the configured operational risks. Describe only visible evidence.";
 
 const ROBOFLOW_OBJECT_MODEL = requiredRoboflowModel(
   import.meta.env.VITE_ROBOFLOW_OBJECT_MODEL,

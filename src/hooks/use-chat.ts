@@ -1,6 +1,6 @@
 import { useSelector } from "@tanstack/react-store";
 
-import { chatStore, type FacilityChatState, getChatClient, getChatEntry } from "#/lib/chat/store";
+import { chatStore, type FacilityChatState, getChatEntry } from "#/lib/chat/store";
 
 export interface UseFacilityChatReturn extends FacilityChatState {
   sendMessage: (content: string) => Promise<void>;
@@ -22,5 +22,3 @@ export function useFacilityChat(facilityId: string): UseFacilityChatReturn {
     clear: () => client.clear(),
   };
 }
-
-export { getChatClient, getChatEntry };

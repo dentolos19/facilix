@@ -88,11 +88,6 @@ export function sampleCacheKey(name: string, kind: string, cacheId: string, chun
 // Clock
 // ---------------------------------------------------------------------------
 
-/** Position in the loop, in seconds, that is live at `atMs`. */
-export function loopOffsetSec(periodSec: number, atMs: number): number {
-  return (atMs / 1000) % periodSec;
-}
-
 /** The clock-aligned segment window that contains `atMs`. */
 export function segmentWindow(atMs: number): { index: number; startMs: number; endMs: number } {
   const index = Math.floor(atMs / (SEGMENT_SEC * 1000));

@@ -210,7 +210,7 @@ export async function readSensor(
       if (!response.ok) return { value: null, status: `http_${response.status}`, extra: {} };
       const body = await readBody(response, MAX_PULL_BYTES);
       const data = (await body.json()) as Record<string, unknown>;
-      const raw = data.value ?? data.reading;
+      const raw = data.value;
       if (raw === undefined || raw === null) return { value: null, status: "missing_value", extra: {} };
       const value = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() ? Number(raw) : Number.NaN;
       if (!Number.isFinite(value)) return { value: null, status: "invalid_value", extra: {} };

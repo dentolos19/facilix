@@ -114,7 +114,3 @@ export const chatStore = createStore<ChatStoreState>({
 export function getChatEntry(facilityId: string): ChatEntry {
   return ensureEntry(facilityId);
 }
-
-export function getChatClient(facilityId: string): ChatClient {
-  return getChatEntry(facilityId).client;
-}

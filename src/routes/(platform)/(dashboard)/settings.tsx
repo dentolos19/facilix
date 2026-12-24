@@ -1,9 +1,9 @@
 "use client";
 
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useHydrated, useNavigate } from "@tanstack/react-router";
 import { LogOutIcon } from "lucide-react";
 import { useTheme } from "next-themes";
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "#/components/ui/button";
@@ -27,16 +27,12 @@ const THEME_OPTIONS = [
   { value: "dark", label: "Dark" },
 ] as const;
 
-const subscribeToHydration = () => () => {};
-const getHydratedSnapshot = () => true;
-const getServerSnapshot = () => false;
-
 function Page() {
   const { theme, setTheme } = useTheme();
   const { data: session, isPending: isSessionPending } = useSession();
   const isAdmin = hasAdminRole(session?.user);
   const userId = session?.user.id;
-  const mounted = useSyncExternalStore(subscribeToHydration, getHydratedSnapshot, getServerSnapshot);
+  const mounted = useHydrated();
   const [, refreshPreference] = useState(0);
   const showAllFacilities = mounted && isAdmin && userId ? getShowAllFacilitiesPreference(userId) : false;
   const isFacilityPreferenceLoaded = mounted && !isSessionPending && (!isAdmin || Boolean(userId));

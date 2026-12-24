@@ -25,5 +25,3 @@ export function createAuth(binding: D1Database) {
     },
   });
 }
-
-export type Auth = ReturnType<typeof createAuth>;

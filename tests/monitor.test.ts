@@ -48,9 +48,10 @@ describe("HTTP pull", () => {
     expect(read).toEqual({ value: 4.2, status: "ok", extra: { batteryPct: 80, signalRssiDbm: -60 } });
   });
 
-  test("accepts zero and the legacy reading field", async () => {
+  test("accepts zero and numeric text, and only reads the value field", async () => {
     expect((await readSensor(sensor(), NOW, jsonFetch({ value: 0 }))).value).toBe(0);
-    expect((await readSensor(sensor(), NOW, jsonFetch({ reading: "7.5" }))).value).toBe(7.5);
+    expect((await readSensor(sensor(), NOW, jsonFetch({ value: "7.5" }))).value).toBe(7.5);
+    expect((await readSensor(sensor(), NOW, jsonFetch({ reading: 7.5 }))).status).toBe("missing_value");
   });
 
   test("rejects missing and non-finite values", async () => {

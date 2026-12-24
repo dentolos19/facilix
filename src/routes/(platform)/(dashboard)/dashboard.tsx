@@ -1,8 +1,8 @@
 "use client";
 
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useHydrated, useNavigate } from "@tanstack/react-router";
 import { Building2Icon, Loader2Icon, PlusIcon } from "lucide-react";
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { deviceStatusStyle, FACILITY_STATUS, StatusBadge, TONE_COLOR } from "#/components/status-indicator";
@@ -37,10 +37,6 @@ export const Route = createFileRoute("/(platform)/(dashboard)/dashboard")({
   component: Page,
   head: () => ({ meta: [{ title: "Facilities | Facilix" }] }),
 });
-
-const subscribeToHydration = () => () => {};
-const getHydratedSnapshot = () => true;
-const getServerSnapshot = () => false;
 
 function isZoneLayout(item: CanvasItemLayout) {
   return item.width > 48 || item.height > 48;
@@ -124,7 +120,7 @@ function Page() {
   const [isSheetOpen, setIsSheetOpen] = useState(false);
   const [newFacilityName, setNewFacilityName] = useState("");
   const [newFacilityLayoutImage, setNewFacilityLayoutImage] = useState<File | null>(null);
-  const isHydrated = useSyncExternalStore(subscribeToHydration, getHydratedSnapshot, getServerSnapshot);
+  const isHydrated = useHydrated();
   const showAllFacilities = isHydrated && isAdmin && userId ? getShowAllFacilitiesPreference(userId) : false;
   const [analytics, setAnalytics] = useState<Record<string, FacilityAnalytics>>({});
   const navigate = useNavigate();
