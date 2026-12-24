@@ -20,7 +20,8 @@ import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
-const SEGMENT_SEC = 30;
+import { SEGMENT_SEC } from "../src/lib/simulation/cctv";
+
 const KEYFRAME_SEC = 2;
 const PIPELINE_VERSION = "2";
 const UPLOAD_CONCURRENCY = 8;
@@ -33,9 +34,6 @@ const cacheDir = join(root, ".tmp", "samples");
 interface CatalogEntry {
   id: string;
   file: string;
-  label: string;
-  description: string;
-  tags: string[];
   periodSec?: number;
 }
 

@@ -11,40 +11,23 @@
 import catalog from "../../../samples/videos.json";
 
 export const SEGMENT_SEC = 30;
-export const SAMPLE_PREFIX = "samples/";
+const SAMPLE_PREFIX = "samples/";
 
 export interface SimulationStream {
   name: string;
   label: string;
-  description: string;
-  tags: string[];
   periodSec: number;
   chunkCount: number;
   url: string;
 }
 
-interface CatalogEntry {
-  id: string;
-  label: string;
-  description: string;
-  tags: string[];
-  periodSec?: number;
-}
-
-const STREAMS: SimulationStream[] = (catalog.videos as CatalogEntry[])
-  .filter((video) => typeof video.periodSec === "number" && video.periodSec >= SEGMENT_SEC)
-  .map((video) => {
-    const periodSec = video.periodSec as number;
-    return {
-      name: video.id,
-      label: video.label,
-      description: video.description,
-      tags: video.tags,
-      periodSec,
-      chunkCount: Math.floor(periodSec / SEGMENT_SEC),
-      url: simulationStreamUrl(video.id),
-    };
-  });
+const STREAMS: SimulationStream[] = catalog.videos.map(({ id, label, periodSec }) => ({
+  name: id,
+  label,
+  periodSec,
+  chunkCount: periodSec / SEGMENT_SEC,
+  url: `/samples/${encodeURIComponent(id)}`,
+}));
 
 const STREAMS_BY_NAME = new Map(STREAMS.map((stream) => [stream.name, stream]));
 
@@ -54,10 +37,6 @@ export function listSimulationStreams(): SimulationStream[] {
 
 export function getSimulationStream(name: unknown): SimulationStream | undefined {
   return typeof name === "string" ? STREAMS_BY_NAME.get(name) : undefined;
-}
-
-export function simulationStreamUrl(name: string): string {
-  return `/samples/${encodeURIComponent(name)}`;
 }
 
 // ---------------------------------------------------------------------------

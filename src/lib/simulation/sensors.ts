@@ -6,30 +6,20 @@
  * random knots, binary sensors hold a state for a block of ticks, and the battery drains on a weekly cycle.
  */
 
-export type SimulationSensorStatus = "ok" | "degraded" | "offline" | "error";
+type SimulationSensorStatus = "ok" | "degraded" | "offline" | "error";
 
-export interface SimulationSensorDevice {
+interface SimulationSensor {
   deviceId: string;
   sensorType: string;
   label: string;
-  status: SimulationSensorStatus;
-  enabled: boolean;
-  batteryPct: number;
-  signalRssiDbm: number;
-  intervalSeconds: number;
   measurementRange: { min: number; max: number; unit: string };
 }
 
-export interface SimulationReading {
-  deviceId: string;
-  sensorType: string;
-  timestamp: Date;
-  sequence: number;
+interface SimulationReading {
   status: SimulationSensorStatus;
   batteryPct: number;
   signalRssiDbm: number;
   value: number;
-  unit: string;
   secondaryValue: number | null;
   secondaryUnit: string | null;
 }
@@ -158,7 +148,7 @@ const DEFINITIONS: SensorDefinition[] = [
 ];
 
 /** Hashes the parts into a uniform number in [0, 1), with FNV-1a and a final avalanche. */
-export function hashUnit(...parts: (string | number)[]): number {
+function hashUnit(...parts: (string | number)[]): number {
   let hash = 0x811c9dc5;
   for (const char of parts.join(":")) {
     hash ^= char.charCodeAt(0);
@@ -204,13 +194,9 @@ function rssiAt(deviceId: string, tick: number): number {
   return Math.round(-70 + smoothNoise(deviceId, "rssi", tick) * 20);
 }
 
-function findDefinition(identifier: string): SensorDefinition | undefined {
-  return DEFINITIONS.find((item) => item.deviceId === identifier || item.sensorType === identifier);
-}
-
 /** Reads a simulated sensor, by device ID or sensor type, at a moment. Returns null for an unknown sensor. */
-export function readSimulationSensor(identifier: string, at: Date = new Date()): SimulationReading | null {
-  const definition = findDefinition(identifier);
+export function readSimulationSensor(identifier: string, at: Date): SimulationReading | null {
+  const definition = DEFINITIONS.find((item) => item.deviceId === identifier || item.sensorType === identifier);
   if (!definition) return null;
 
   const { deviceId } = definition;
@@ -242,34 +228,20 @@ export function readSimulationSensor(identifier: string, at: Date = new Date()):
   }
 
   return {
-    deviceId,
-    sensorType: definition.sensorType,
-    timestamp: new Date(tick * SENSOR_TICK_SEC * 1000),
-    sequence: tick,
     status: statusAt(deviceId, tick, batteryPct),
     batteryPct,
     signalRssiDbm: rssiAt(deviceId, tick),
     value,
-    unit: definition.unit,
     secondaryValue,
     secondaryUnit: definition.secondary?.unit ?? null,
   };
 }
 
-/** Lists the simulated sensors with their state at a moment. */
-export function listSimulationSensors(at: Date = new Date()): SimulationSensorDevice[] {
-  return DEFINITIONS.map((definition) => {
-    const reading = readSimulationSensor(definition.deviceId, at)!;
-    return {
-      deviceId: definition.deviceId,
-      sensorType: definition.sensorType,
-      label: definition.label,
-      status: reading.status,
-      enabled: true,
-      batteryPct: reading.batteryPct,
-      signalRssiDbm: reading.signalRssiDbm,
-      intervalSeconds: SENSOR_TICK_SEC,
-      measurementRange: { min: definition.min, max: definition.max, unit: definition.unit },
-    };
-  });
+export function listSimulationSensors(): SimulationSensor[] {
+  return DEFINITIONS.map(({ deviceId, label, max, min, sensorType, unit }) => ({
+    deviceId,
+    sensorType,
+    label,
+    measurementRange: { min, max, unit },
+  }));
 }

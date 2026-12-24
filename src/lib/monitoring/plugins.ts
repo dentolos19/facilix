@@ -560,7 +560,7 @@ export function resolveEnabledPlugins(configs: DevicePluginConfig[]): ResolvedPl
   return resolved;
 }
 
-export function workflowIdentity(workflow: PluginWorkflowConfig): string {
+function workflowIdentity(workflow: PluginWorkflowConfig): string {
   return [
     workflow.workspaceName,
     workflow.workflowId,

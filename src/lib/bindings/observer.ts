@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 
 import { createDatabase } from "#/lib/database";
 import { createLogger } from "#/lib/logs";
+import { recordEvent } from "#/lib/monitoring/history";
 import {
   announceStart,
   initialMonitorState,
@@ -13,7 +14,6 @@ import {
   runMonitorTick,
 } from "#/lib/monitoring/monitor";
 import type { FacilityEvent, MonitoringStatus, ObserverSocketMessage } from "#/lib/monitoring/types";
-import { recordEvent } from "#/lib/monitoring/utils";
 import { OBSERVER_USER_HEADER } from "#/lib/observer.server";
 
 const log = createLogger("observer");

@@ -1,9 +1,9 @@
 /**
  * Facility monitoring, run by the Observer Durable Object's alarm.
  *
- * Replaces the former monitoring container: while monitoring is on, one alarm
- * polls sensors, posts heartbeats and records a CCTV segment at every 30 s
- * clock boundary. Nothing runs, and nothing is billed, while it is off.
+ * While monitoring is on, one alarm polls sensors, posts heartbeats and
+ * records a CCTV segment at every 30 s clock boundary. Nothing runs, and
+ * nothing is billed, while it is off.
  *
  * The scheduling and sensor logic here is pure so it can be tested without a
  * Workers runtime; the Observer supplies the clock, D1, R2 and Workflow
@@ -18,7 +18,6 @@ import { readBody } from "#/lib/http.server";
 import { createLogger, describeError } from "#/lib/logs";
 import {
   getSimulationStream,
-  isSampleAsset,
   sampleChunkIndex,
   sampleChunkKey,
   SEGMENT_SEC,
@@ -27,25 +26,25 @@ import {
 } from "#/lib/simulation/cctv";
 import { readSimulationSensor } from "#/lib/simulation/sensors";
 
+import { type EventSink, recordEvent, recordSensorReading, type SensorReadingInput } from "./history";
 import type { Fetcher } from "./roboflow";
 import { isAboveThreshold } from "./thresholds";
-import { type EventSink, recordEvent, recordSensorReading } from "./utils";
 
 const log = createLogger("monitor");
 
 export const HEARTBEAT_SEC = 120;
-export const DEFAULT_POLL_SEC = 30;
-export const MIN_POLL_SEC = 5;
+const DEFAULT_POLL_SEC = 30;
+const MIN_POLL_SEC = 5;
 export const MAX_POLL_SEC = 3600;
-export const PULL_TIMEOUT_MS = 10_000;
+const PULL_TIMEOUT_MS = 10_000;
 /** A reading is a small JSON object, so anything larger is not a sensor. */
 const MAX_PULL_BYTES = 64 * 1024;
-export const RETRY_BASE_MS = 2_000;
-export const RETRY_MAX_MS = 60_000;
+const RETRY_BASE_MS = 2_000;
+const RETRY_MAX_MS = 60_000;
 
 // ─── Config ────────────────────────────────────────────────────────────────
 
-export interface CctvTarget {
+interface CctvTarget {
   id: string;
   name: string;
   stream: SimulationStream | undefined;
@@ -166,9 +165,12 @@ export function nextAlarmAt(state: MonitorState, config: MonitorConfig, now: num
 
 // ─── Sensors ───────────────────────────────────────────────────────────────
 
-export type SensorRead =
-  | { value: number; status: string; extra: Record<string, unknown> }
-  | { value: null; status: string; extra: Record<string, unknown> };
+interface SensorRead {
+  value: number | null;
+  status: string;
+  /** What some sensors send besides the measurement. */
+  extra: Partial<Pick<SensorReadingInput, "batteryPct" | "secondaryUnit" | "secondaryValue" | "signalRssiDbm">>;
+}
 
 function isHttpUrl(value: string): boolean {
   return URL.canParse(value) && ["http:", "https:"].includes(new URL(value).protocol);
@@ -214,7 +216,7 @@ export async function readSensor(
       if (raw === undefined || raw === null) return { value: null, status: "missing_value", extra: {} };
       const value = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() ? Number(raw) : Number.NaN;
       if (!Number.isFinite(value)) return { value: null, status: "invalid_value", extra: {} };
-      const extra: Record<string, unknown> = {};
+      const extra: SensorRead["extra"] = {};
       if (typeof data.batteryPct === "number") extra.batteryPct = data.batteryPct;
       if (typeof data.signalRssiDbm === "number") extra.signalRssiDbm = data.signalRssiDbm;
       return { value, status: "ok", extra };
@@ -227,7 +229,7 @@ export async function readSensor(
   return { value: null, status: "no_source", extra: {} };
 }
 
-export interface MonitorEvent {
+interface MonitorEvent {
   deviceId: string;
   type: string;
   severity: "info" | "warn" | "error";
@@ -235,7 +237,7 @@ export interface MonitorEvent {
   data: Record<string, unknown>;
 }
 
-/** Turns a sensor read into the event the old monitoring container posted. */
+/** Turns a sensor read into the event that people see. */
 export function sensorEvent(sensor: SensorTarget, read: SensorRead, now: number): MonitorEvent {
   if (read.value === null) {
     return {
@@ -305,7 +307,7 @@ async function emit(ctx: MonitorContext, facilityId: string, event: MonitorEvent
   });
 }
 
-/** Posts the start events the old container posted once its config loaded. */
+/** Posts what is being monitored, and which cameras cannot be. */
 export async function announceStart(ctx: MonitorContext, state: MonitorState, config: MonitorConfig) {
   for (const camera of config.cctv) {
     await emit(
@@ -371,10 +373,19 @@ export async function runMonitorTick(
     if (sensor.dataSource === "http-push") return;
     try {
       const read = await readSensor(sensor, now, ctx.fetcher);
-      const event = sensorEvent(sensor, read, now);
-      await emit(ctx, state.facilityId, event);
+      await emit(ctx, state.facilityId, sensorEvent(sensor, read, now));
       if (read.value !== null) {
-        await recordSensorReading(db, state.facilityId, sensor.id, { ...event.data, timestamp: new Date(now) });
+        await recordSensorReading(db, {
+          facilityId: state.facilityId,
+          deviceId: sensor.id,
+          sensorType: sensor.sensorType,
+          value: read.value,
+          unit: sensor.unit,
+          status: read.status,
+          source: sensor.dataSource,
+          timestamp: new Date(now),
+          ...read.extra,
+        });
       }
     } catch (error) {
       await emit(ctx, state.facilityId, {
@@ -435,17 +446,16 @@ export function segmentIds(deviceId: string, windowIndex: number): { segmentId: 
  * Records the clock-aligned window as a segment pointing at the pre-cut sample
  * chunk that was live, then dispatches the Processor. Idempotent per window.
  */
-export async function recordSampleSegment(
+async function recordSampleSegment(
   ctx: MonitorContext,
   facilityId: string,
   camera: CctvTarget,
   stream: SimulationStream,
   window: { index: number; startMs: number; endMs: number },
-): Promise<boolean> {
+): Promise<void> {
   const db = createDatabase(ctx.env.DATABASE);
   const chunk = sampleChunkIndex(stream, window.startMs);
   const assetId = sampleChunkKey(stream.name, chunk);
-  if (!isSampleAsset(assetId)) throw new Error(`Unexpected sample key ${assetId}.`);
 
   const head = await ctx.env.BUCKET.head(assetId);
   if (!head) throw new Error(`Sample chunk ${assetId} is not uploaded. Run \`just samples\`.`);
@@ -473,7 +483,7 @@ export async function recordSampleSegment(
     })
     .onConflictDoNothing()
     .returning({ id: schema.videoSegment.id });
-  if (inserted.length === 0) return false;
+  if (inserted.length === 0) return;
 
   await db.insert(schema.facilityProcess).values({
     id: processId,
@@ -528,6 +538,4 @@ export async function recordSampleSegment(
       .where(eq(schema.facilityProcess.id, processId));
     throw error;
   }
-
-  return true;
 }

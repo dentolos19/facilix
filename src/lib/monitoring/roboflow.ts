@@ -10,11 +10,11 @@ import { toBase64 } from "#/lib/base64";
 import { isRecord } from "#/lib/json";
 import type { PluginWorkflowConfig } from "#/lib/monitoring/plugins";
 
-export const ROBOFLOW_API_BASE = "https://serverless.roboflow.com";
-export const MAX_CONCURRENCY = 4;
-export const FRAME_RETRIES = 1;
-export const REQUEST_TIMEOUT_SEC = 15;
-export const VIDEO_BUDGET_SEC = 100;
+const ROBOFLOW_API_BASE = "https://serverless.roboflow.com";
+const MAX_CONCURRENCY = 4;
+const FRAME_RETRIES = 1;
+const REQUEST_TIMEOUT_SEC = 15;
+const VIDEO_BUDGET_SEC = 100;
 
 /** `fetch`, narrowed to the call signature so tests can pass a plain function. */
 export type Fetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;

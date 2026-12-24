@@ -15,6 +15,7 @@ import {
   isCooldownElapsed,
 } from "#/lib/monitoring/alert-rules";
 import { selectRepresentativeFrames, type StoredDetectionRef } from "#/lib/monitoring/event-evidence";
+import { type EventAttachmentInput, recordEvent } from "#/lib/monitoring/history";
 import {
   type AlertSeverity,
   type DetectionAlertRule,
@@ -28,7 +29,6 @@ import {
   type ResolvedPlugin,
   resolveEnabledPlugins,
   type SceneMatchAlertRule,
-  workflowIdentity,
   type WorkflowObjectDetectionDeviceConfig,
   type WorkflowObjectDetectionPlugin,
 } from "#/lib/monitoring/plugins";
@@ -40,9 +40,7 @@ import {
   type VideoDetectionResult,
   type WorkflowDetection,
 } from "#/lib/monitoring/roboflow";
-import { type EventAttachmentInput, recordEvent } from "#/lib/monitoring/utils";
 import { withinLimit } from "#/lib/rate-limit.server";
-import { isSampleAsset } from "#/lib/simulation/cctv";
 import { cachedSampleResult, cacheId, createSampleFrameSource, type SampleRef } from "#/lib/simulation/frames";
 
 /**
@@ -73,8 +71,8 @@ type SegmentPayload = {
   endedAt: string; // ISO timestamp
   durationSec: number;
   processId: string;
-  /** The sample chunk a simulated segment plays. */
-  sample?: SampleRef;
+  /** The sample chunk that the segment plays. */
+  sample: SampleRef;
 };
 
 const STEP_RETRIES = {
@@ -220,8 +218,7 @@ export class Processor extends WorkflowEntrypoint<Env, SegmentPayload> {
       const stepName = `detect-${sanitizeWorkflowKey(group.workflow.workflowId)}-${groupIndex}`;
       const result = await step.do(stepName, INFERENCE_STEP_RETRIES, async (context) => {
         await this.beginStep(payload.processId, context.step.name, context.attempt);
-        if (!payload.sample) throw new Error("Only simulated segments have a frame source.");
-        const sample = payload.sample;
+        const { sample } = payload;
         this.#log.info("vision_model_started", {
           pluginIds: group.plugins.map((entry) => entry.plugin.id),
           workspace: group.workflow.workspaceName,
@@ -361,7 +358,6 @@ export class Processor extends WorkflowEntrypoint<Env, SegmentPayload> {
             }
             return analyze();
           };
-          if (!payload.sample) return compute();
           const id = await cacheId({ guidance, visionContext, alertDescriptions, model: this.env.OPENROUTER_MODEL });
           const result = await cachedSampleResult(this.env.BUCKET, payload.sample, kind, id, compute, Boolean);
           return result.value;
@@ -906,12 +902,11 @@ function mergeEventAttachments(attachments: EventAttachmentInput[]): EventAttach
       continue;
     }
 
-    const existingMetadata = existing.metadata ?? {};
-    const incomingMetadata = attachment.metadata ?? {};
+    const existingMetadata = existing.metadata;
+    const incomingMetadata = attachment.metadata;
     const pluginIds = [
       ...(Array.isArray(existingMetadata.pluginIds) ? existingMetadata.pluginIds : []),
       existingMetadata.pluginId,
-      ...(Array.isArray(incomingMetadata.pluginIds) ? incomingMetadata.pluginIds : []),
       incomingMetadata.pluginId,
     ].filter((value): value is string => typeof value === "string");
     const labels = [
@@ -944,8 +939,8 @@ function mergeEventAttachments(attachments: EventAttachmentInput[]): EventAttach
   return [...merged.values()]
     .sort((left, right) => {
       if (left.kind !== right.kind) return left.kind === "video" ? -1 : 1;
-      const leftAt = typeof left.metadata?.atSec === "number" ? left.metadata.atSec : 0;
-      const rightAt = typeof right.metadata?.atSec === "number" ? right.metadata.atSec : 0;
+      const leftAt = typeof left.metadata.atSec === "number" ? left.metadata.atSec : 0;
+      const rightAt = typeof right.metadata.atSec === "number" ? right.metadata.atSec : 0;
       return leftAt - rightAt;
     })
     .map((attachment, sortOrder) => ({ ...attachment, sortOrder }));
@@ -1073,16 +1068,15 @@ async function persistDetectionOutputs({
   const storedByPlugin: Record<string, StoredDetectionRef[]> = Object.fromEntries(
     plugins.map((plugin) => [plugin.pluginId, []]),
   );
-  const workflowAssetKey = sanitizeWorkflowKey(workflowIdentity(workflow));
 
   for (const frame of frames) {
     const frameIndex = frame.frameIndex;
     const key = frame.assetId;
-    await registerFrameAsset(
-      db,
-      frame,
-      isSampleAsset(key) ? key : `${segmentId}-${workflowAssetKey}-${frameIndex}.jpg`,
-    );
+    // The image is a shared sample frame that is already in R2, so it is registered once.
+    await db
+      .insert(schema.asset)
+      .values({ id: key, name: key, type: "image/jpeg", size: frame.size, hash: "" })
+      .onConflictDoNothing();
 
     for (const plugin of plugins) {
       const detections = filterDetectionsForPlugin(frame.detections, plugin.config);
@@ -1126,14 +1120,6 @@ async function persistDetectionOutputs({
     }
   }
   return storedByPlugin;
-}
-
-/** Registers a frame image that is already in R2 as an asset; shared sample frames are registered once. */
-async function registerFrameAsset(db: ReturnType<typeof createDatabase>, frame: DetectionFrame, name: string) {
-  await db
-    .insert(schema.asset)
-    .values({ id: frame.assetId, name, type: "image/jpeg", size: frame.size, hash: "" })
-    .onConflictDoNothing();
 }
 
 function countByLabel(detections: WorkflowDetection[]): Record<string, number> {

@@ -10,9 +10,7 @@ import { streamObject } from "#/lib/storage";
 export const Route = createFileRoute("/assets/$id")({
   server: {
     handlers: {
-      GET: async ({ params, request }) => {
-        return streamAsset(params.id, request);
-      },
+      GET: ({ params, request }) => streamAsset(params.id, request),
     },
   },
 });
@@ -30,10 +28,6 @@ function getAttachmentContentDisposition(filename: string) {
 }
 
 async function streamAsset(id: string, request: Request): Promise<Response> {
-  if (!id) {
-    return new Response("Missing asset id.", { status: 400 });
-  }
-
   const access = await getAccess(request, env.DATABASE);
   if (!access) {
     return new Response("Unauthorized.", { status: 401 });
