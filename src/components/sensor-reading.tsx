@@ -105,7 +105,7 @@ export function SensorReading({
     );
   }
 
-  const isCurrent = status !== "error" && status !== "offline" && status !== "unknown";
+  const isCurrent = !["error", "offline", "unknown", "unmonitored"].includes(status);
   const limit = Number(threshold);
 
   return (

@@ -10,6 +10,7 @@ import { HttpError, logError } from "#/lib/http.server";
 import { isReporting, loadDeviceStatuses } from "#/lib/monitoring/device-status";
 import { assessHealth } from "#/lib/monitoring/health";
 import { withoutQuery } from "#/lib/monitoring/monitor";
+import { loadMonitoringStatus } from "#/lib/monitoring/monitoring-status.server";
 import type { JsonObject } from "#/routes/(platform)/facility.$id/-helpers/types";
 
 const emptyInput = z.object({});
@@ -135,14 +136,16 @@ export function createChatTools(facilityId: string) {
       const facility = facilityRows[0];
       if (!facility) throw new HttpError(404, "Facility not found.");
 
-      const statuses = await loadDeviceStatuses(db, facilityId, deviceRows);
+      const monitoring = await loadMonitoringStatus(facilityId);
+      const statuses = await loadDeviceStatuses(db, facilityId, deviceRows, monitoring);
       const devices = deviceRows.map((device) => ({ ...device, status: statuses.get(device.id) ?? "unknown" }));
       const latestReadingByDevice = new Map(sensorReadings.map((reading) => [reading.deviceId, reading]));
 
       const zoneNames = new Map(zones.map((zone) => [zone.id, zone.name]));
-      const { healthScore } = assessHealth(
+      const { healthScore, overallStatus } = assessHealth(
         devices.map((device) => device.status),
         criticalCounts[0]?.count ?? 0,
+        monitoring,
       );
       const eventCount = eventCounts[0]?.count ?? 0;
       const layoutItems = (facility.data?.items ?? []).map((lay) => ({
@@ -227,6 +230,7 @@ export function createChatTools(facilityId: string) {
             offlineCount: devices.filter((device) => device.status === "offline").length,
             eventCount,
             healthScore,
+            overallStatus,
           },
         },
         {
@@ -246,6 +250,8 @@ export function createChatTools(facilityId: string) {
         facility: {
           id: facility.id,
           name: facility.name,
+          status: overallStatus,
+          monitoring,
           configuration: facility.data,
           settings: facility.settings,
           createdAt: toIso(facility.createdAt),

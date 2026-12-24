@@ -8,6 +8,8 @@ const { sqlite } = database;
 const disconnected: string[] = [];
 const cleared: string[] = [];
 let cookie = "";
+/** What the Observer answers, or nothing when it cannot. */
+let monitoring: "running" | "stopped" | null = "stopped";
 
 mock.module("cloudflare:workers", () => ({
   env: {
@@ -17,7 +19,10 @@ mock.module("cloudflare:workers", () => ({
       getByName: (id: string) => ({
         disconnectUser: async (userId: string) => disconnected.push(userId),
         deleteAllStorage: async () => cleared.push(id),
-        getMonitoringStatus: async () => "stopped",
+        getMonitoringStatus: async () => {
+          if (!monitoring) throw new Error("The Observer is not available.");
+          return monitoring;
+        },
       }),
     },
   },
@@ -63,7 +68,7 @@ const { getFacilityFeed, saveFacilityFeedLayout } = await import("#/lib/function
 const { getFacilityAnalytics } = await import("#/lib/functions/analytics");
 const { getAccessibleFacilityProcesses, getFacilityProcesses } = await import("#/lib/functions/facility-processes");
 const { getLatestSensorReading, getSensorHistory } = await import("#/lib/functions/sensors");
-const { clearContainerLogs, getMonitoringStatus, getMonitoringStatuses, startMonitoring, stopMonitoring } =
+const { clearContainerLogs, getMonitoringStatus, startMonitoring, stopMonitoring } =
   await import("#/lib/functions/server");
 
 const user = await signUp(database.d1, "user");
@@ -89,6 +94,7 @@ const input = () => ({
 
 beforeEach(() => {
   cookie = user.cookie;
+  monitoring = "stopped";
   sqlite.exec("DELETE FROM facilities; DELETE FROM assets;");
   const insertFacility = sqlite.prepare("INSERT INTO facilities VALUES (?, ?, ?, '{}', 0, 0)");
   insertFacility.run(
@@ -284,9 +290,6 @@ test("every facility function refuses users who are not members", async () => {
   }
 
   expect((await getFacilities({ data: { includeAll: true } })).map(({ id }) => id)).toEqual(["ours"]);
-  expect(await getMonitoringStatuses({ data: { facilityIds: ["ours", "theirs"] } })).toEqual([
-    { id: "ours", status: "stopped" },
-  ]);
   expect(await getAccessibleFacilityProcesses({ data: { facilityId } })).toEqual([]);
 
   cookie = "";
@@ -324,6 +327,7 @@ test("unusable limits fall back, and an unusable date is refused", async () => {
 });
 
 test("analytics count every event and list what needs attention, whatever came after it", async () => {
+  monitoring = "running";
   const facilityId = "ours";
   const now = Date.now();
   const insert = sqlite.prepare(
@@ -349,6 +353,49 @@ test("analytics count every event and list what needs attention, whatever came a
   expect(analytics.insights.map(({ id }) => id)).not.toContain("silent-devices");
   expect(await getDeviceStatuses({ data: { facilityId } })).toEqual({ "our-device": "error", "our-signal": "unknown" });
   expect((await getDevice({ data: { id: "our-device" } })).status).toBe("error");
+});
+
+test("a facility that nothing monitors is never judged by what it last reported", async () => {
+  const facilityId = "ours";
+  const now = Date.now();
+  sqlite.exec(`
+    INSERT INTO facility_devices (id, facility_id, name, type, status, data, created_at, updated_at) VALUES
+      ('our-camera', 'ours', 'Camera', 'CCTV', 'online', '{"simulationStream":"lobby-reception"}', 0, 0),
+      ('our-blank', 'ours', 'Blank', 'CCTV', 'online', '{}', 0, 0);
+    INSERT INTO sensor_readings (id, facility_id, device_id, sensor_type, value, unit, timestamp, created_at)
+      VALUES ('latest', 'ours', 'our-device', 't', 5, 'C', ${now}, 0);
+  `);
+  const read = async () => {
+    const { healthScore, insights, onlineDevices, overallStatus } = await getFacilityAnalytics({
+      data: { facilityId },
+    });
+    return { healthScore, insights: insights.map(({ id }) => id), onlineDevices, overallStatus };
+  };
+
+  expect(await read()).toEqual({
+    healthScore: null,
+    insights: ["offline-devices", "unmonitored-devices"],
+    onlineDevices: 0,
+    overallStatus: "unmonitored",
+  });
+  const unmonitored = { "our-blank": "offline", "our-camera": "unmonitored", "our-device": "unmonitored" } as const;
+  expect(await getDeviceStatuses({ data: { facilityId } })).toEqual(unmonitored);
+  expect((await loadFacility({ data: { id: facilityId } })).deviceStatuses).toEqual(unmonitored);
+  expect((await getDevice({ data: { id: "our-camera" } })).status).toBe("unmonitored");
+  const feed = await getFacilityFeed({ data: { facilityId } });
+  expect(feed.sensorDevices.map(({ status }) => status)).toEqual(["unmonitored"]);
+
+  monitoring = null;
+  expect(await read()).toMatchObject({ healthScore: null, onlineDevices: 0, overallStatus: "unknown" });
+
+  monitoring = "running";
+  sqlite.exec("DELETE FROM facility_devices WHERE id = 'our-blank'");
+  expect(await read()).toEqual({
+    healthScore: 100,
+    insights: ["all-good"],
+    onlineDevices: 2,
+    overallStatus: "normal",
+  });
 });
 
 test("a sensor that keeps failing takes one place among the alerts", async () => {

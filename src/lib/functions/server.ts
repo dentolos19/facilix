@@ -3,9 +3,10 @@ import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 
 import { createDatabase, schema } from "#/lib/database";
-import { getAccessContext, requireFacilityAccess } from "#/lib/functions/access";
+import { requireFacilityAccess } from "#/lib/functions/access";
 import { handleErrors } from "#/lib/functions/middleware";
-import type { FacilityStatusEntry, MonitoringStatus } from "#/lib/monitoring/types";
+import { loadMonitoringStatus } from "#/lib/monitoring/monitoring-status.server";
+import type { MonitoringStatus } from "#/lib/monitoring/types";
 
 // ─── Exported types ───────────────────────────────────────────────────────
 
@@ -27,12 +28,8 @@ export const getMonitoringStatus = createServerFn({ method: "GET" })
   })
   .handler(async ({ data }) => {
     await requireFacilityAccess(data.facilityId);
-    try {
-      const status = await env.OBSERVER.getByName(data.facilityId).getMonitoringStatus();
-      return { facilityId: data.facilityId, status } satisfies MonitoringActionResult;
-    } catch {
-      return { facilityId: data.facilityId, status: "error" } satisfies MonitoringActionResult;
-    }
+    const status = await loadMonitoringStatus(data.facilityId);
+    return { facilityId: data.facilityId, status } satisfies MonitoringActionResult;
   });
 
 /**
@@ -83,39 +80,4 @@ export const clearContainerLogs = createServerFn({ method: "POST" })
     // Clears the live feed too, and tells connected clients.
     await env.OBSERVER.getByName(data.facilityId).clearEvents();
     return { success: true };
-  });
-
-/**
- * Batch status check for the dashboard.
- * Returns status for each requested facility ID.
- */
-export const getMonitoringStatuses = createServerFn({ method: "POST" })
-  .middleware([handleErrors])
-  .validator((data: { facilityIds: string[] }) => {
-    if (!Array.isArray(data.facilityIds)) throw new Error("facilityIds array is required");
-    return data;
-  })
-  .handler(async ({ data }) => {
-    const access = await getAccessContext();
-    if (!access) return [];
-
-    let ids = [...new Set(data.facilityIds)];
-    if (!access.isAdmin) {
-      const memberships = await createDatabase(env.DATABASE)
-        .select({ facilityId: schema.facilityMember.facilityId })
-        .from(schema.facilityMember)
-        .where(eq(schema.facilityMember.userId, access.userId));
-      const allowed = new Set(memberships.map((member) => member.facilityId));
-      ids = ids.filter((id) => allowed.has(id));
-    }
-
-    return Promise.all(
-      ids.map(async (id): Promise<FacilityStatusEntry> => {
-        try {
-          return { id, status: await env.OBSERVER.getByName(id).getMonitoringStatus() };
-        } catch {
-          return { id, status: "error" };
-        }
-      }),
-    );
   });

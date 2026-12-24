@@ -8,6 +8,7 @@ import { requireFacilityAccess } from "#/lib/functions/access";
 import { handleErrors } from "#/lib/functions/middleware";
 import { HttpError } from "#/lib/http.server";
 import { type DeviceStatus, loadDeviceStatuses } from "#/lib/monitoring/device-status";
+import { loadMonitoringStatus } from "#/lib/monitoring/monitoring-status.server";
 import type { FeedLayouts } from "#/routes/(platform)/facility.$id/-helpers/types";
 
 export type { FeedGridLayoutItem, FeedLayouts } from "#/routes/(platform)/facility.$id/-helpers/types";
@@ -81,16 +82,17 @@ export const getFacilityFeed = createServerFn({ method: "GET" })
     const db = createDatabase(env.DATABASE);
     await requireFacilityAccess(data.facilityId);
 
-    const [facility, devices, zones] = await Promise.all([
+    const [facility, devices, zones, monitoring] = await Promise.all([
       db.select().from(schema.facility).where(eq(schema.facility.id, data.facilityId)).limit(1),
       db.select().from(schema.facilityDevice).where(eq(schema.facilityDevice.facilityId, data.facilityId)),
       db.select().from(schema.facilityZone).where(eq(schema.facilityZone.facilityId, data.facilityId)),
+      loadMonitoringStatus(data.facilityId),
     ]);
 
     const zoneNameMap = new Map(zones.map((z) => [z.id, z.name]));
 
     const facilityName = facility[0]?.name ?? "Unknown Facility";
-    const statuses = await loadDeviceStatuses(db, data.facilityId, devices);
+    const statuses = await loadDeviceStatuses(db, data.facilityId, devices, monitoring);
 
     // ── CCTV devices ──────────────────────────────────────────────────────
     const cctvDevices: FeedCctvDevice[] = devices

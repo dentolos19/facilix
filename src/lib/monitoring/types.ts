@@ -14,14 +14,6 @@ export interface FacilityEvent {
 }
 
 /**
- * A single facility's monitoring status entry (used for batch queries).
- */
-export interface FacilityStatusEntry {
-  id: string;
-  status: MonitoringStatus;
-}
-
-/**
  * Messages sent from the Observer DO to all connected WebSocket clients.
  */
 export type ObserverSocketMessage =

@@ -5,14 +5,7 @@ import { Building2Icon, Loader2Icon, PlusIcon } from "lucide-react";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 
-import {
-  deviceStatusStyle,
-  FACILITY_STATUS,
-  MONITORING_STATUS,
-  StatusBadge,
-  StatusIcon,
-  TONE_COLOR,
-} from "#/components/status-indicator";
+import { deviceStatusStyle, FACILITY_STATUS, StatusBadge, TONE_COLOR } from "#/components/status-indicator";
 import { Button } from "#/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "#/components/ui/card";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "#/components/ui/empty";
@@ -29,13 +22,11 @@ import {
 } from "#/components/ui/sheet";
 import { Skeleton } from "#/components/ui/skeleton";
 import { hasAdminRole, useSession } from "#/lib/auth/client";
-import { formatCount } from "#/lib/format";
+import { formatCount, formatRelativeInline } from "#/lib/format";
 import { type FacilityAnalytics, getFacilityAnalytics } from "#/lib/functions/analytics";
 import { createFacility, type FacilityRow, getFacilities } from "#/lib/functions/facility";
 import { generateFacilityLayoutFromFile } from "#/lib/functions/facility-layout";
-import { getMonitoringStatuses } from "#/lib/functions/server";
 import { MAX_FACILITY_NAME_LENGTH } from "#/lib/layouts";
-import type { MonitoringStatus } from "#/lib/monitoring/types";
 import { getShowAllFacilitiesPreference } from "#/lib/preferences";
 import type { CanvasItemLayout, CanvasLayoutData, PlacedItem } from "#/routes/(platform)/facility.$id/-helpers/types";
 
@@ -46,8 +37,6 @@ export const Route = createFileRoute("/(platform)/(dashboard)/dashboard")({
   component: Page,
   head: () => ({ meta: [{ title: "Facilities | Facilix" }] }),
 });
-
-/** The server keeps the same limit. */
 
 const subscribeToHydration = () => () => {};
 const getHydratedSnapshot = () => true;
@@ -63,7 +52,7 @@ function FacilityLayoutPreview({ analytics, data }: { analytics?: FacilityAnalyt
 
   if (items.length === 0) {
     return (
-      <div className="flex h-40 items-center justify-center border-b bg-muted/40 text-xs text-muted-foreground">
+      <div className="flex h-48 items-center justify-center border-b bg-muted/40 text-xs text-muted-foreground">
         Nothing placed yet
       </div>
     );
@@ -87,7 +76,7 @@ function FacilityLayoutPreview({ analytics, data }: { analytics?: FacilityAnalyt
   const viewBox = `${bounds.minX - padding} ${bounds.minY - padding} ${bounds.maxX - bounds.minX + padding * 2} ${bounds.maxY - bounds.minY + padding * 2}`;
 
   return (
-    <div className="relative h-40 overflow-hidden border-b bg-muted/40">
+    <div className="relative h-48 overflow-hidden border-b bg-muted/40">
       <svg aria-hidden="true" className="relative size-full p-3" preserveAspectRatio="xMidYMid meet" viewBox={viewBox}>
         {items.map((item) => {
           if (isZoneLayout(item)) {
@@ -139,7 +128,6 @@ function Page() {
   const showAllFacilities = isHydrated && isAdmin && userId ? getShowAllFacilitiesPreference(userId) : false;
   const [analytics, setAnalytics] = useState<Record<string, FacilityAnalytics>>({});
   const navigate = useNavigate();
-  const [statuses, setStatuses] = useState<Record<string, MonitoringStatus>>({});
   const isPreferenceLoaded = isHydrated && !isSessionPending && (!isAdmin || Boolean(userId));
 
   const fetchFacilities = useCallback(async () => {
@@ -155,20 +143,6 @@ function Page() {
         getFacilityAnalytics({ data: { facilityId: id } })
           .then((result) => setAnalytics((current) => ({ ...current, [id]: result as FacilityAnalytics })))
           .catch(() => {});
-      }
-
-      const ids = facilities.map((f) => f.id);
-      if (ids.length > 0) {
-        try {
-          const results = await getMonitoringStatuses({ data: { facilityIds: ids } });
-          const statusMap: Record<string, MonitoringStatus> = {};
-          for (const entry of results) {
-            statusMap[entry.id] = entry.status;
-          }
-          setStatuses(statusMap);
-        } catch {
-          // Statuses are non-critical.
-        }
       }
     } catch {
       setError("Unable to load your facilities. Please try again.");
@@ -305,14 +279,9 @@ function Page() {
           </EmptyContent>
         </Empty>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
           {facilities.map((facility) => (
-            <FacilityCard
-              analytics={analytics[facility.id]}
-              facility={facility}
-              key={facility.id}
-              monitoring={statuses[facility.id]}
-            />
+            <FacilityCard analytics={analytics[facility.id]} facility={facility} key={facility.id} />
           ))}
         </div>
       )}
@@ -320,16 +289,15 @@ function Page() {
   );
 }
 
-function FacilityCard({
-  analytics,
-  facility,
-  monitoring,
-}: {
-  analytics?: FacilityAnalytics;
-  facility: FacilityRow;
-  monitoring?: MonitoringStatus;
-}) {
+function describeDevices({ monitoredDevices, onlineDevices, overallStatus, totalDevices }: FacilityAnalytics) {
+  if (totalDevices === 0) return "No devices placed";
+  if (overallStatus === "unmonitored") return `${formatCount(totalDevices, "device")}, monitoring is off`;
+  return `${onlineDevices} of ${formatCount(monitoredDevices, "device")} reporting`;
+}
+
+function FacilityCard({ analytics, facility }: { analytics?: FacilityAnalytics; facility: FacilityRow }) {
   const critical = analytics ? countEvents(analytics, "error") : 0;
+  const lastEvent = analytics?.recentAlerts[0];
   return (
     <Link
       className="outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -346,30 +314,19 @@ function FacilityCard({
             <Skeleton className="h-5 w-16" />
           )}
         </CardHeader>
-        <CardContent className="mt-auto flex flex-col gap-1.5 text-muted-foreground">
-          <p>
-            {analytics
-              ? analytics.totalDevices === 0
-                ? "No devices placed"
-                : `${analytics.onlineDevices} of ${formatCount(analytics.monitoredDevices, "device")} reporting`
-              : "Checking devices…"}
-            {critical ? (
-              <span className="font-medium text-destructive">
-                {", "}
-                {critical} critical in 24 hours
-              </span>
-            ) : null}
-          </p>
-          <p className="flex items-center gap-1.5">
-            {monitoring ? (
-              <>
-                <StatusIcon style={MONITORING_STATUS[monitoring]} />
-                {MONITORING_STATUS[monitoring].label}
-              </>
-            ) : (
-              "Monitoring status unavailable"
-            )}
-            {facility.isMember ? null : <span className="ml-auto border px-1.5 py-0.5">Not a Member</span>}
+        <CardContent className="mt-auto flex flex-col gap-1 text-muted-foreground">
+          <p>{analytics ? describeDevices(analytics) : "Checking devices…"}</p>
+          <p className="flex items-center justify-between gap-2">
+            <span>
+              {critical ? (
+                <span className="font-medium text-destructive">{critical} critical in 24 hours</span>
+              ) : lastEvent ? (
+                `Last event ${formatRelativeInline(lastEvent.createdAt)}`
+              ) : analytics ? (
+                "No events yet"
+              ) : null}
+            </span>
+            {facility.isMember ? null : <span className="border px-1.5 py-0.5">Not a Member</span>}
           </p>
         </CardContent>
       </Card>
@@ -379,10 +336,10 @@ function FacilityCard({
 
 function FacilityGridSkeleton() {
   return (
-    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
       {Array.from({ length: 6 }).map((_, i) => (
         <Card key={i} className="p-0 pb-4">
-          <Skeleton className="h-40 w-full rounded-none" />
+          <Skeleton className="h-48 w-full rounded-none" />
           <CardHeader>
             <Skeleton className="h-4 w-3/4" />
           </CardHeader>

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { describeAlertRule } from "#/lib/monitoring/alert-rules";
 import { deviceProperties } from "#/lib/monitoring/device-properties";
-import { deriveDeviceStatus } from "#/lib/monitoring/device-status";
+import { deriveDeviceStatus, type DeviceStatus } from "#/lib/monitoring/device-status";
 import { HOUR_MS, toEventSeries } from "#/lib/monitoring/event-buckets";
 import { eventDataRows } from "#/lib/monitoring/event-data";
 import { assessHealth, isMonitored } from "#/lib/monitoring/health";
@@ -21,33 +21,43 @@ describe("device status", () => {
   });
 
   test("follows what a sensor last reported, whatever the editor saved", () => {
-    expect(deriveDeviceStatus(sensor, reading(5), NOW)).toBe("online");
-    expect(deriveDeviceStatus(sensor, reading(9), NOW)).toBe("alert");
-    expect(deriveDeviceStatus(sensor, reading(5, 1, "degraded"), NOW)).toBe("degraded");
-    expect(deriveDeviceStatus(sensor, reading(5, 1, "offline"), NOW)).toBe("offline");
+    expect(deriveDeviceStatus(sensor, reading(5), "running", NOW)).toBe("online");
+    expect(deriveDeviceStatus(sensor, reading(9), "running", NOW)).toBe("alert");
+    expect(deriveDeviceStatus(sensor, reading(5, 1, "degraded"), "running", NOW)).toBe("degraded");
+    expect(deriveDeviceStatus(sensor, reading(5, 1, "offline"), "running", NOW)).toBe("offline");
   });
 
   test("a sensor that went quiet or never reported is unknown", () => {
-    expect(deriveDeviceStatus(sensor, reading(5, 10), NOW)).toBe("unknown");
-    expect(deriveDeviceStatus(sensor, undefined, NOW)).toBe("unknown");
+    expect(deriveDeviceStatus(sensor, reading(5, 10), "running", NOW)).toBe("unknown");
+    expect(deriveDeviceStatus(sensor, undefined, "running", NOW)).toBe("unknown");
     const slow = { ...sensor, data: { pollInterval: 3600 } };
-    expect(deriveDeviceStatus(slow, reading(5, 100), NOW)).toBe("online");
+    expect(deriveDeviceStatus(slow, reading(5, 100), "running", NOW)).toBe("online");
   });
 
   test("a failure counts until the sensor answers again", () => {
-    expect(deriveDeviceStatus(sensor, { ...reading(5, 3), errorAt: minutesAgo(1) }, NOW)).toBe("error");
-    expect(deriveDeviceStatus(sensor, { ...reading(5, 1), errorAt: minutesAgo(3) }, NOW)).toBe("online");
-    expect(deriveDeviceStatus(sensor, { errorAt: minutesAgo(1) }, NOW)).toBe("error");
+    expect(deriveDeviceStatus(sensor, { ...reading(5, 3), errorAt: minutesAgo(1) }, "running", NOW)).toBe("error");
+    expect(deriveDeviceStatus(sensor, { ...reading(5, 1), errorAt: minutesAgo(3) }, "running", NOW)).toBe("online");
+    expect(deriveDeviceStatus(sensor, { errorAt: minutesAgo(1) }, "running", NOW)).toBe("error");
   });
 
   test("a camera without a feed is offline, and a signal reports nothing", () => {
     const camera = { data: {}, id: "c", status: "online", type: "CCTV" };
-    expect(deriveDeviceStatus(camera, undefined, NOW)).toBe("offline");
-    expect(deriveDeviceStatus({ ...camera, data: { simulationStream: "lobby-reception" } }, undefined, NOW)).toBe(
-      "online",
-    );
-    expect(deriveDeviceStatus({ ...camera, type: "Signal" }, undefined, NOW)).toBe("unknown");
+    expect(deriveDeviceStatus(camera, undefined, "running", NOW)).toBe("offline");
+    expect(
+      deriveDeviceStatus({ ...camera, data: { simulationStream: "lobby-reception" } }, undefined, "running", NOW),
+    ).toBe("online");
+    expect(deriveDeviceStatus({ ...camera, type: "Signal" }, undefined, "running", NOW)).toBe("unknown");
     expect(["CCTV", "Sensor", "Signal", "Zone"].filter(isMonitored)).toEqual(["CCTV", "Sensor"]);
+  });
+
+  test("nothing is known about a device while monitoring is off, except that it has no feed", () => {
+    const camera = { data: { simulationStream: "lobby-reception" }, id: "c", status: "online", type: "CCTV" };
+    for (const device of [sensor, camera]) {
+      expect(deriveDeviceStatus(device, reading(5), "stopped", NOW)).toBe("unmonitored");
+      expect(deriveDeviceStatus(device, reading(5), "error", NOW)).toBe("unknown");
+    }
+    expect(deriveDeviceStatus({ ...camera, data: {} }, undefined, "stopped", NOW)).toBe("offline");
+    expect(deriveDeviceStatus({ ...camera, type: "Signal" }, undefined, "stopped", NOW)).toBe("unknown");
   });
 
   test("a threshold of zero or nothing is off", () => {
@@ -58,18 +68,27 @@ describe("device status", () => {
 });
 
 describe("facility health", () => {
+  const assess = (statuses: DeviceStatus[], events: number) => assessHealth(statuses, events, "running");
+
+  test("is not judged while nothing monitors the facility", () => {
+    const unmonitored = { healthScore: null, overallStatus: "unmonitored" } as const;
+    expect(assessHealth(["online"], 0, "stopped")).toEqual(unmonitored);
+    expect(assessHealth(["error"], 9, "stopped")).toEqual(unmonitored);
+    expect(assessHealth(["online"], 0, "error")).toEqual({ healthScore: null, overallStatus: "unknown" });
+  });
+
   test("knows nothing while no device reports", () => {
-    expect(assessHealth([], 0)).toEqual({ healthScore: null, overallStatus: "unknown" });
-    expect(assessHealth(["unknown"], 0)).toEqual({ healthScore: null, overallStatus: "unknown" });
+    expect(assess([], 0)).toEqual({ healthScore: null, overallStatus: "unknown" });
+    expect(assess(["unknown"], 0)).toEqual({ healthScore: null, overallStatus: "unknown" });
   });
 
   test("one failing device is not averaged away by many working ones", () => {
     const working = Array.from({ length: 50 }, () => "online" as const);
-    expect(assessHealth(working, 0)).toEqual({ healthScore: 100, overallStatus: "normal" });
-    expect(assessHealth([...working, "error"], 0)).toEqual({ healthScore: 80, overallStatus: "critical" });
-    expect(assessHealth([...working, "offline"], 0).overallStatus).toBe("attention");
-    expect(assessHealth(working, 1)).toEqual({ healthScore: 98, overallStatus: "attention" });
-    expect(assessHealth(["online"], 500).healthScore).toBe(80);
+    expect(assess(working, 0)).toEqual({ healthScore: 100, overallStatus: "normal" });
+    expect(assess([...working, "error"], 0)).toEqual({ healthScore: 80, overallStatus: "critical" });
+    expect(assess([...working, "offline"], 0).overallStatus).toBe("attention");
+    expect(assess(working, 1)).toEqual({ healthScore: 98, overallStatus: "attention" });
+    expect(assess(["online"], 500).healthScore).toBe(80);
   });
 });
 

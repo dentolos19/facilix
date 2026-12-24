@@ -28,6 +28,7 @@ import {
   collectAlerts,
   countEvents,
   DashboardControls,
+  NoAlerts,
   PortfolioEmpty,
   PortfolioError,
   PortfolioLoading,
@@ -66,15 +67,27 @@ function RouteComponent() {
   const cameras = scoped.flatMap(({ facility, analytics }) =>
     camerasOf(analytics).map((camera) => ({ ...camera, facilityName: facility.name })),
   );
-  const camerasOut = cameras.filter((camera) => camera.status !== "online");
+  /** Cameras that should show something and do not. The unmonitored ones are counted by facility instead. */
+  const camerasOut = cameras.filter((camera) => camera.status !== "online" && camera.status !== "unmonitored");
+  const watching = cameras.filter((camera) => camera.status === "online").length;
+  const unwatched = scoped
+    .map(({ analytics, facility }) => ({
+      count: camerasOf(analytics).filter((camera) => camera.status === "unmonitored").length,
+      id: facility.id,
+      name: facility.name,
+    }))
+    .filter(({ count }) => count > 0);
+  const unwatchedCount = sumBy(unwatched, ({ count }) => count);
   const unaffected = scoped.filter(
     ({ analytics }) =>
       countEvents(analytics, "error") + countEvents(analytics, "warn") === 0 &&
-      camerasOf(analytics).every((camera) => camera.status === "online"),
+      camerasOf(analytics).every((camera) => camera.status === "online" || camera.status === "unmonitored"),
   );
   const affected = scoped.length - unaffected.length;
-  // A facility that nothing reports from is not known to be clear.
-  const unknown = unaffected.filter(({ analytics }) => analytics.overallStatus === "unknown").length;
+  // A facility that nothing watches or reports from is not known to be clear.
+  const unknown = unaffected.filter(
+    ({ analytics }) => analytics.overallStatus === "unknown" || analytics.overallStatus === "unmonitored",
+  ).length;
   const clear = unaffected.length - unknown;
 
   const alerts = collectAlerts(scoped).filter((alert) => severityFilter === "all" || alert.severity === severityFilter);
@@ -145,11 +158,18 @@ function RouteComponent() {
               value={warningCount.toLocaleString()}
             />
             <MetricCard
-              detail={camerasOut.length ? `${formatCount(camerasOut.length, "camera")} without video` : "All online"}
+              detail={
+                [
+                  camerasOut.length ? `${camerasOut.length} without video` : null,
+                  unwatchedCount ? `${unwatchedCount} not monitored` : null,
+                ]
+                  .filter(Boolean)
+                  .join(", ") || (cameras.length ? "All monitored" : "No cameras")
+              }
               icon={CctvIcon}
-              label="Cameras Online"
+              label="Cameras Watching"
               tone={camerasOut.length ? "critical" : "neutral"}
-              value={`${cameras.length - camerasOut.length} / ${cameras.length}`}
+              value={`${watching} / ${cameras.length}`}
             />
             <MetricCard
               detail="Seen on camera"
@@ -159,7 +179,7 @@ function RouteComponent() {
             />
             <div className="col-span-2 *:h-full lg:col-span-1">
               <MetricCard
-                detail={unknown ? `${clear} clear, ${unknown} with no data` : `${clear} clear`}
+                detail={unknown ? `${clear} clear, ${unknown} not known` : `${clear} clear`}
                 icon={ShieldCheckIcon}
                 label="Facilities Affected"
                 value={`${affected} / ${scoped.length}`}
@@ -191,12 +211,11 @@ function RouteComponent() {
                 </ToggleGroup>
               </CardHeader>
               {alerts.length === 0 ? (
-                <AllClear
-                  description={
-                    severityFilter === "all" ? `Nothing was raised, ${rangeLabel}.` : "Choose All to see every alert."
-                  }
-                  title="No alerts to show"
-                />
+                severityFilter === "all" ? (
+                  <NoAlerts analytics={scoped.map(({ analytics }) => analytics)} rangeLabel={rangeLabel} />
+                ) : (
+                  <AllClear description="Choose All to see every alert." isCertain={false} title="No alerts to show" />
+                )
               ) : (
                 <ul className="divide-y border-t">
                   {alerts.slice(0, MAX_ALERTS).map((alert) => (
@@ -215,12 +234,12 @@ function RouteComponent() {
             <div className="grid gap-4 sm:gap-6">
               <Card className="pb-0">
                 <CardHeader>
-                  <CardTitle>Cameras Without Video</CardTitle>
-                  <CardDescription>Areas that nobody can see now.</CardDescription>
+                  <CardTitle>Cameras Not Watching</CardTitle>
+                  <CardDescription>Areas where nothing would be noticed now.</CardDescription>
                 </CardHeader>
-                {camerasOut.length === 0 ? (
+                {camerasOut.length + unwatched.length === 0 ? (
                   <AllClear
-                    description={cameras.length ? "Every camera is online." : "No cameras are set up."}
+                    description={cameras.length ? "Every camera is monitored." : "No cameras are set up."}
                     title={cameras.length ? "Full coverage" : "No cameras"}
                   />
                 ) : (
@@ -239,6 +258,22 @@ function RouteComponent() {
                             </span>
                           </span>
                           <DeviceStatusBadge status={camera.status} />
+                          <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                        </Link>
+                      </li>
+                    ))}
+                    {unwatched.map(({ count, id, name }) => (
+                      <li key={id}>
+                        <Link
+                          className="flex min-h-12 items-center gap-3 px-4 py-2.5 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                          params={{ id }}
+                          to="/facility/$id"
+                        >
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-sm font-medium">{name}</span>
+                            <span className="block truncate text-muted-foreground">{formatCount(count, "camera")}</span>
+                          </span>
+                          <DeviceStatusBadge status="unmonitored" />
                           <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
                         </Link>
                       </li>
@@ -276,7 +311,7 @@ function RouteComponent() {
                   <TableHead className="hidden text-right sm:table-cell">Critical</TableHead>
                   <TableHead className="hidden text-right sm:table-cell">Warnings</TableHead>
                   <TableHead className="hidden text-right md:table-cell">Anomalies</TableHead>
-                  <TableHead className="hidden pr-4 text-right md:table-cell">Cameras Online</TableHead>
+                  <TableHead className="hidden pr-4 text-right md:table-cell">Cameras Watching</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>

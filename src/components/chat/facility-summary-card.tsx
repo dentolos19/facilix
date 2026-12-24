@@ -1,11 +1,15 @@
 import { ChatCard } from "#/components/chat/chat-card";
-import { TONE_TEXT } from "#/components/status-indicator";
+import { FACILITY_STATUS, TONE_TEXT } from "#/components/status-indicator";
 import type { UiFacilitySummary } from "#/lib/chat/ui";
 import { cn } from "#/lib/utils";
 
 export function FacilitySummaryCard({ data }: { data: UiFacilitySummary }) {
   const figures = [
-    { label: "Health", value: data.healthScore === null ? "No Data" : `${data.healthScore}%` },
+    {
+      label: "Health",
+      value:
+        data.healthScore === null ? FACILITY_STATUS[data.overallStatus ?? "unknown"].label : `${data.healthScore}%`,
+    },
     { label: "Zones", value: data.zoneCount },
     { label: "Devices", value: data.deviceCount },
     { label: "Reporting", value: data.onlineCount },

@@ -11,6 +11,7 @@ import { HttpError } from "#/lib/http.server";
 import { type DeviceStatus, isReporting, loadDeviceStatuses } from "#/lib/monitoring/device-status";
 import { type EventBucket, HOUR_MS } from "#/lib/monitoring/event-buckets";
 import { assessHealth, type FacilityHealth, isMonitored } from "#/lib/monitoring/health";
+import { loadMonitoringStatus } from "#/lib/monitoring/monitoring-status.server";
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
@@ -234,6 +235,18 @@ function generateInsights(
     });
   }
 
+  const unmonitored = namesOf("unmonitored");
+  if (unmonitored.length > 0) {
+    insights.push({
+      id: "unmonitored-devices",
+      severity: "info",
+      title: "Not Monitored",
+      description: `Monitoring is off, so nothing checks ${formatCount(unmonitored.length, "device")}.`,
+      evidence: unmonitored,
+      recommendedAction: "Start monitoring to record readings, video, and alerts.",
+    });
+  }
+
   if (insights.length === 0 && devices.length > 0) {
     insights.push({
       id: "all-good",
@@ -277,12 +290,12 @@ export const getFacilityAnalytics = createServerFn({ method: "GET" })
     const zoneMap = new Map(zones.map((z) => [z.id, z.name]));
 
     // ── 3. Devices ──────────────────────────────────────────────────────
-    const deviceRows = await db
-      .select()
-      .from(schema.facilityDevice)
-      .where(eq(schema.facilityDevice.facilityId, facilityId));
+    const [deviceRows, monitoring] = await Promise.all([
+      db.select().from(schema.facilityDevice).where(eq(schema.facilityDevice.facilityId, facilityId)),
+      loadMonitoringStatus(facilityId),
+    ]);
 
-    const statuses = await loadDeviceStatuses(db, facilityId, deviceRows);
+    const statuses = await loadDeviceStatuses(db, facilityId, deviceRows, monitoring);
     const devices: DeviceInfo[] = deviceRows.map((d) => ({
       id: d.id,
       name: d.name,
@@ -426,6 +439,7 @@ export const getFacilityAnalytics = createServerFn({ method: "GET" })
     const { healthScore, overallStatus } = assessHealth(
       devices.map((device) => device.status),
       criticalCount,
+      monitoring,
     );
 
     // ── 8. Return ───────────────────────────────────────────────────────

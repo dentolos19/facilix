@@ -1,3 +1,4 @@
+import type { OverallStatus } from "#/lib/monitoring/health";
 import type { JsonObject, PlacedItemType } from "#/routes/(platform)/facility.$id/-helpers/types";
 
 export interface UiFacilitySummary {
@@ -9,6 +10,8 @@ export interface UiFacilitySummary {
   offlineCount: number;
   eventCount: number;
   healthScore: number | null;
+  /** Missing from conversations saved before it was added. */
+  overallStatus?: OverallStatus;
 }
 
 export interface UiFacilityMapItem {

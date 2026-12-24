@@ -8,6 +8,7 @@ import { handleErrors } from "#/lib/functions/middleware";
 import { HttpError } from "#/lib/http.server";
 import { MAX_FACILITY_NAME_LENGTH, parseImportedFacilityLayout } from "#/lib/layouts";
 import { type DeviceStatus, loadDeviceStatuses } from "#/lib/monitoring/device-status";
+import { loadMonitoringStatus } from "#/lib/monitoring/monitoring-status.server";
 import { isSampleAsset } from "#/lib/simulation/cctv";
 import {
   type CanvasLayoutData,
@@ -250,9 +251,10 @@ export const loadFacility = createServerFn({ method: "GET" })
 
     if (!fac) throw new HttpError(404, "Facility not found.");
 
-    const [zones, devices] = await Promise.all([
+    const [zones, devices, monitoring] = await Promise.all([
       db.select().from(schema.facilityZone).where(eq(schema.facilityZone.facilityId, data.id)),
       db.select().from(schema.facilityDevice).where(eq(schema.facilityDevice.facilityId, data.id)),
+      loadMonitoringStatus(data.id),
     ]);
 
     const snapshot: FacilitySnapshot = {
@@ -274,7 +276,7 @@ export const loadFacility = createServerFn({ method: "GET" })
         data: d.data,
         notes: d.notes ?? "",
       })),
-      deviceStatuses: Object.fromEntries(await loadDeviceStatuses(db, data.id, devices)),
+      deviceStatuses: Object.fromEntries(await loadDeviceStatuses(db, data.id, devices, monitoring)),
       createdAt: fac.createdAt,
       updatedAt: fac.updatedAt,
     };
@@ -292,16 +294,19 @@ export const getDeviceStatuses = createServerFn({ method: "GET" })
   .handler(async ({ data }): Promise<Record<string, DeviceStatus>> => {
     await requireFacilityAccess(data.facilityId);
     const db = createDatabase(env.DATABASE);
-    const devices = await db
-      .select({
-        id: schema.facilityDevice.id,
-        type: schema.facilityDevice.type,
-        status: schema.facilityDevice.status,
-        data: schema.facilityDevice.data,
-      })
-      .from(schema.facilityDevice)
-      .where(eq(schema.facilityDevice.facilityId, data.facilityId));
-    return Object.fromEntries(await loadDeviceStatuses(db, data.facilityId, devices));
+    const [devices, monitoring] = await Promise.all([
+      db
+        .select({
+          id: schema.facilityDevice.id,
+          type: schema.facilityDevice.type,
+          status: schema.facilityDevice.status,
+          data: schema.facilityDevice.data,
+        })
+        .from(schema.facilityDevice)
+        .where(eq(schema.facilityDevice.facilityId, data.facilityId)),
+      loadMonitoringStatus(data.facilityId),
+    ]);
+    return Object.fromEntries(await loadDeviceStatuses(db, data.facilityId, devices, monitoring));
   });
 
 /**
@@ -499,7 +504,9 @@ export const getDevice = createServerFn({ method: "GET" })
         .from(schema.facilityZone)
         .where(eq(schema.facilityZone.id, device.zoneId ?? ""))
         .limit(1),
-      loadDeviceStatuses(db, device.facilityId, [device]),
+      loadMonitoringStatus(device.facilityId).then((monitoring) =>
+        loadDeviceStatuses(db, device.facilityId, [device], monitoring),
+      ),
     ]);
 
     return {

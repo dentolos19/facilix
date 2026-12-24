@@ -15,10 +15,11 @@ import type { AnalyticsTimeRange } from "#/lib/functions/analytics";
 
 import { PlatformPageHeader } from "./-components/platform-page-header";
 import {
-  AllClear,
   collectAlerts,
   countEvents,
   DashboardControls,
+  describeReporting,
+  NoAlerts,
   PortfolioEmpty,
   PortfolioError,
   PortfolioLoading,
@@ -33,7 +34,7 @@ export const Route = createFileRoute("/(platform)/(dashboard)/overview")({
   head: () => ({ meta: [{ title: "Overview | Facilix" }] }),
 });
 
-const STATUS_PRIORITY = { critical: 0, attention: 1, unknown: 2, normal: 3 } as const;
+const STATUS_PRIORITY = { critical: 0, attention: 1, unmonitored: 2, unknown: 3, normal: 4 } as const;
 const QUEUE_LENGTH = 6;
 
 function RouteComponent() {
@@ -49,6 +50,8 @@ function RouteComponent() {
   const needAttention = facilities.filter(
     ({ analytics }) => analytics.overallStatus === "critical" || analytics.overallStatus === "attention",
   ).length;
+  const unmonitored = facilities.filter(({ analytics }) => analytics.overallStatus === "unmonitored").length;
+  const reporting = describeReporting(facilities.map(({ analytics }) => analytics));
   const scores = facilities.flatMap(({ analytics }) => analytics.healthScore ?? []);
   const averageHealth = scores.length ? Math.round(sumBy(scores, (score) => score) / scores.length) : null;
 
@@ -56,7 +59,8 @@ function RouteComponent() {
   const rankedFacilities = [...facilities].sort(
     (a, b) =>
       STATUS_PRIORITY[a.analytics.overallStatus] - STATUS_PRIORITY[b.analytics.overallStatus] ||
-      (a.analytics.healthScore ?? 100) - (b.analytics.healthScore ?? 100),
+      (a.analytics.healthScore ?? 100) - (b.analytics.healthScore ?? 100) ||
+      countEvents(b.analytics, "error") - countEvents(a.analytics, "error"),
   );
 
   return (
@@ -84,9 +88,12 @@ function RouteComponent() {
           <section aria-label="Summary" className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
             <MetricCard
               detail={
-                needAttention
-                  ? `${needAttention} ${needAttention === 1 ? "needs" : "need"} attention`
-                  : `${formatCount(totalZones, "zone")} in total`
+                [
+                  needAttention ? `${needAttention} ${needAttention === 1 ? "needs" : "need"} attention` : null,
+                  unmonitored ? `${unmonitored} not monitored` : null,
+                ]
+                  .filter(Boolean)
+                  .join(", ") || `${formatCount(totalZones, "zone")} in total`
               }
               icon={Building2Icon}
               label="Facilities"
@@ -94,14 +101,10 @@ function RouteComponent() {
               value={facilities.length.toLocaleString()}
             />
             <MetricCard
-              detail={
-                onlineDevices === monitoredDevices
-                  ? "All sending data"
-                  : `${formatCount(monitoredDevices - onlineDevices, "device")} not sending data`
-              }
+              detail={reporting.detail}
               icon={MonitorCheckIcon}
               label="Devices Reporting"
-              tone={onlineDevices === monitoredDevices ? "neutral" : "warning"}
+              tone={reporting.tone}
               value={`${onlineDevices} / ${monitoredDevices}`}
             />
             <MetricCard
@@ -112,7 +115,7 @@ function RouteComponent() {
               value={criticalEvents.toLocaleString()}
             />
             <MetricCard
-              detail={averageHealth === null ? "No device is reporting" : "Average of reporting facilities"}
+              detail={averageHealth === null ? "No facility is reporting" : "Average of reporting facilities"}
               icon={HeartPulseIcon}
               label="Health Score"
               value={averageHealth === null ? "–" : `${averageHealth}%`}
@@ -126,10 +129,7 @@ function RouteComponent() {
                 <CardDescription>Newest critical events and warnings, {rangeLabel}.</CardDescription>
               </CardHeader>
               {alerts.length === 0 ? (
-                <AllClear
-                  description={`No critical events or warnings, ${rangeLabel}.`}
-                  title="Nothing needs attention"
-                />
+                <NoAlerts analytics={facilities.map(({ analytics }) => analytics)} rangeLabel={rangeLabel} />
               ) : (
                 <ul className="divide-y border-t">
                   {alerts.slice(0, QUEUE_LENGTH).map((alert) => (

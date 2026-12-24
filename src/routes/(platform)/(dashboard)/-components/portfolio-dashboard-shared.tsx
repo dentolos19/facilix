@@ -4,6 +4,7 @@ import {
   ArrowRightIcon,
   Building2Icon,
   CircleCheckIcon,
+  CirclePauseIcon,
   RefreshCwIcon,
   TriangleAlertIcon,
 } from "lucide-react";
@@ -13,7 +14,7 @@ import { Card, CardContent, CardHeader } from "#/components/ui/card";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "#/components/ui/empty";
 import { Skeleton } from "#/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "#/components/ui/toggle-group";
-import { formatDateTime } from "#/lib/format";
+import { formatCount, formatDateTime } from "#/lib/format";
 import type { AnalyticsTimeRange, FacilityAnalytics } from "#/lib/functions/analytics";
 import type { LogSeverity } from "#/lib/monitoring/logs";
 import { cn } from "#/lib/utils";
@@ -60,10 +61,13 @@ export function DashboardControls({
   return (
     <>
       {lastUpdated ? (
-        <span className="text-xs text-muted-foreground tabular-nums">Updated {formatDateTime(lastUpdated)}</span>
+        <span className="text-xs text-muted-foreground tabular-nums max-sm:order-last max-sm:basis-full">
+          Updated {formatDateTime(lastUpdated)}
+        </span>
       ) : null}
       <ToggleGroup
         aria-label="Analytics time range"
+        className="max-sm:flex-1 max-sm:*:flex-1"
         onValueChange={(value) => {
           if (value === "24h" || value === "7d" || value === "30d") onRangeChange(value);
         }}
@@ -96,15 +100,55 @@ export function DashboardControls({
   );
 }
 
-/** Says that a list is empty because nothing is wrong. */
-export function AllClear({ title, description }: { title: string; description: string }) {
+/** Says that a list is empty because nothing is wrong, or only that it is empty when nobody can be sure. */
+export function AllClear({
+  description,
+  isCertain = true,
+  title,
+}: {
+  description: string;
+  isCertain?: boolean;
+  title: string;
+}) {
+  const Icon = isCertain ? CircleCheckIcon : CirclePauseIcon;
   return (
     <div className="flex min-h-40 flex-1 flex-col items-center justify-center gap-1 px-4 text-center">
-      <CircleCheckIcon aria-hidden className="mb-1 size-5 text-ok" />
+      <Icon aria-hidden className={cn("mb-1 size-5", isCertain ? "text-ok" : "text-muted-foreground")} />
       <p className="text-sm font-medium">{title}</p>
       <p className="text-muted-foreground">{description}</p>
     </div>
   );
+}
+
+/** Stands in for an empty list of alerts. No alerts only means that all is well where something is watching. */
+export function NoAlerts({ analytics, rangeLabel }: { analytics: FacilityAnalytics[]; rangeLabel: string }) {
+  const unmonitored = analytics.filter(({ overallStatus }) => overallStatus === "unmonitored").length;
+  if (unmonitored === 0) {
+    return <AllClear description={`No critical events or warnings, ${rangeLabel}.`} title="Nothing needs attention" />;
+  }
+  return (
+    <AllClear
+      description={
+        unmonitored === analytics.length
+          ? "Monitoring is off, so new problems are not noticed."
+          : `${unmonitored} of ${formatCount(analytics.length, "facility", "facilities")} ${unmonitored === 1 ? "is" : "are"} not monitored.`
+      }
+      isCertain={false}
+      title={`No alerts recorded, ${rangeLabel}`}
+    />
+  );
+}
+
+/** Why some devices are not reporting. */
+export function describeReporting(analytics: FacilityAnalytics[]): { detail: string; tone: "neutral" | "warning" } {
+  const devices = analytics.flatMap((item) => item.devices);
+  const unmonitored = devices.filter(({ status }) => status === "unmonitored").length;
+  const silent = sumBy(analytics, (item) => item.monitoredDevices - item.onlineDevices) - unmonitored;
+  const parts = [
+    silent > 0 ? `${silent.toLocaleString()} not sending data` : null,
+    unmonitored > 0 ? `${unmonitored.toLocaleString()} not monitored` : null,
+  ].filter(Boolean);
+  return { detail: parts.join(", ") || "All sending data", tone: silent > 0 ? "warning" : "neutral" };
 }
 
 export function RefreshError({ message }: { message: string }) {

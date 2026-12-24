@@ -21,14 +21,17 @@ import { formatCount, formatDuration, formatExact, formatMeasurement, formatRela
 import type { AnalyticsTimeRange, DeviceInfo, FacilityAnalytics } from "#/lib/functions/analytics";
 import { isMonitored } from "#/lib/monitoring/health";
 import {
-  AllClear,
   countEvents,
   DashboardControls,
+  describeReporting,
+  NoAlerts,
   PortfolioError,
   PortfolioLoading,
   RANGE_LABELS,
   RefreshError,
 } from "#/routes/(platform)/(dashboard)/-components/portfolio-dashboard-shared";
+
+import { MonitoringNotice } from "./monitoring-notice";
 
 const QUEUE_LENGTH = 6;
 const TYPE_NOUNS: Record<string, [string, string]> = {
@@ -88,7 +91,12 @@ export function FacilityDashboardTab({
             />
           ) : (
             // The range comes from the figures themselves, so labels never run ahead of what is shown.
-            <Figures analytics={analytics} />
+            <>
+              {analytics.overallStatus === "unmonitored" ? (
+                <MonitoringNotice analytics={analytics} onStarted={onRefresh} />
+              ) : null}
+              <Figures analytics={analytics} />
+            </>
           )}
         </>
       ) : error ? (
@@ -101,6 +109,7 @@ export function FacilityDashboardTab({
 }
 
 function Figures({ analytics }: { analytics: FacilityAnalytics }) {
+  const reporting = describeReporting([analytics]);
   const { devices, facilityId, monitoredDevices, onlineDevices, priorityAlerts, range, recentAlerts } = analytics;
   const rangeLabel = RANGE_LABELS[range].toLowerCase();
   const criticalEvents = countEvents(analytics, "error");
@@ -110,7 +119,13 @@ function Figures({ analytics }: { analytics: FacilityAnalytics }) {
     <>
       <section aria-label="Summary" className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 2xl:grid-cols-6">
         <MetricCard
-          detail={analytics.healthScore === null ? "No device is reporting" : "From device status and events"}
+          detail={
+            analytics.overallStatus === "unmonitored"
+              ? "Not monitored now"
+              : analytics.healthScore === null
+                ? "No device is reporting"
+                : "From device status and events"
+          }
           icon={HeartPulseIcon}
           label="Health Score"
           tone={
@@ -123,14 +138,10 @@ function Figures({ analytics }: { analytics: FacilityAnalytics }) {
           value={analytics.healthScore === null ? "–" : `${analytics.healthScore}%`}
         />
         <MetricCard
-          detail={
-            onlineDevices === monitoredDevices
-              ? "All sending data"
-              : `${formatCount(monitoredDevices - onlineDevices, "device")} not sending data`
-          }
+          detail={reporting.detail}
           icon={MonitorCheckIcon}
           label="Devices Reporting"
-          tone={onlineDevices === monitoredDevices ? "neutral" : "warning"}
+          tone={reporting.tone}
           value={`${onlineDevices} / ${monitoredDevices}`}
         />
         <MetricCard
@@ -173,7 +184,7 @@ function Figures({ analytics }: { analytics: FacilityAnalytics }) {
             <CardDescription>Newest critical events and warnings, {rangeLabel}.</CardDescription>
           </CardHeader>
           {priorityAlerts.length === 0 ? (
-            <AllClear description={`No critical events or warnings, ${rangeLabel}.`} title="Nothing needs attention" />
+            <NoAlerts analytics={[analytics]} rangeLabel={rangeLabel} />
           ) : (
             <ul className="divide-y border-t">
               {priorityAlerts.slice(0, QUEUE_LENGTH).map((alert) => (
@@ -280,7 +291,7 @@ function DevicesCard({ analytics }: { analytics: FacilityAnalytics }) {
                     {isMonitored(device.type) ? (
                       <DeviceStatusBadge status={device.status} />
                     ) : (
-                      <span className="text-muted-foreground">Not monitored</span>
+                      <span className="text-muted-foreground">Map only</span>
                     )}
                   </TableCell>
                   <TableCell className="hidden text-right font-mono tabular-nums sm:table-cell">

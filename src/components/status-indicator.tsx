@@ -70,6 +70,7 @@ export const DEVICE_STATUS: Record<DeviceStatus, StatusStyle> = {
   offline: { icon: UnplugIcon, label: "Offline", tone: "critical" },
   online: { icon: CircleCheckIcon, label: "Online", tone: "ok" },
   unknown: { icon: CircleDashedIcon, label: "No Data", tone: "neutral" },
+  unmonitored: { icon: CirclePauseIcon, label: "Not Monitored", tone: "neutral" },
 };
 
 export const FACILITY_STATUS: Record<OverallStatus, StatusStyle> = {
@@ -77,6 +78,7 @@ export const FACILITY_STATUS: Record<OverallStatus, StatusStyle> = {
   critical: { icon: OctagonAlertIcon, label: "Critical", tone: "critical" },
   normal: { icon: CircleCheckIcon, label: "Normal", tone: "ok" },
   unknown: { icon: CircleDashedIcon, label: "No Data", tone: "neutral" },
+  unmonitored: { icon: CirclePauseIcon, label: "Not Monitored", tone: "neutral" },
 };
 
 export const MONITORING_STATUS: Record<MonitoringStatus, StatusStyle> = {

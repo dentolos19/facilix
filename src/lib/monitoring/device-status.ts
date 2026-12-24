@@ -11,8 +11,9 @@ import { getSimulationStream } from "#/lib/simulation/cctv";
 
 import { MAX_POLL_SEC, pollIntervalMs } from "./monitor";
 import { isAboveThreshold } from "./thresholds";
+import type { MonitoringStatus } from "./types";
 
-export type DeviceStatus = "online" | "alert" | "degraded" | "offline" | "error" | "unknown";
+export type DeviceStatus = "online" | "alert" | "degraded" | "offline" | "error" | "unknown" | "unmonitored";
 
 /** A sensor that missed this many polls has stopped reporting. */
 const MISSED_POLLS = 3;
@@ -38,9 +39,17 @@ export function isReporting(status: DeviceStatus): boolean {
   return status === "online" || status === "alert" || status === "degraded";
 }
 
-export function deriveDeviceStatus(device: StatusDevice, report: LastReport | undefined, now: Date): DeviceStatus {
-  if (device.type === "CCTV") return getSimulationStream(device.data.simulationStream) ? "online" : "offline";
-  if (device.type !== "Sensor") return "unknown";
+/** While nothing monitors the facility, only what its setup says is known: a camera without a feed is offline. */
+export function deriveDeviceStatus(
+  device: StatusDevice,
+  report: LastReport | undefined,
+  monitoring: MonitoringStatus,
+  now: Date,
+): DeviceStatus {
+  if (device.type !== "CCTV" && device.type !== "Sensor") return "unknown";
+  if (device.type === "CCTV" && !getSimulationStream(device.data.simulationStream)) return "offline";
+  if (monitoring !== "running") return monitoring === "error" ? "unknown" : "unmonitored";
+  if (device.type === "CCTV") return "online";
 
   const readingAt = report?.reading?.timestamp.getTime() ?? 0;
   const errorAt = report?.errorAt?.getTime() ?? 0;
@@ -59,6 +68,7 @@ export async function loadDeviceStatuses(
   db: ReturnType<typeof createDatabase>,
   facilityId: string,
   devices: StatusDevice[],
+  monitoring: MonitoringStatus,
   now = new Date(),
 ): Promise<Map<string, DeviceStatus>> {
   const since = new Date(now.getTime() - MAX_STALE_MS);
@@ -94,5 +104,7 @@ export async function loadDeviceStatuses(
   for (const { deviceId, createdAt } of errors) {
     if (deviceId && createdAt) reports.set(deviceId, { ...reports.get(deviceId), errorAt: createdAt });
   }
-  return new Map(devices.map((device) => [device.id, deriveDeviceStatus(device, reports.get(device.id), now)]));
+  return new Map(
+    devices.map((device) => [device.id, deriveDeviceStatus(device, reports.get(device.id), monitoring, now)]),
+  );
 }
