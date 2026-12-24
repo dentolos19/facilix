@@ -3,6 +3,7 @@ import { index, integer, real, sqliteTable, text, uniqueIndex } from "drizzle-or
 
 import type { JsonObject } from "#/lib/json";
 import type { FacilitySettings } from "#/lib/monitoring/logs";
+import type { WorkflowDetection } from "#/lib/monitoring/roboflow";
 import type { CanvasLayoutData } from "#/lib/placed-items";
 
 export const asset = sqliteTable("assets", {
@@ -401,7 +402,7 @@ export const videoFrame = sqliteTable(
     outputName: text("output_name").notNull(),
     frameIndex: integer("frame_index").notNull(),
     atSec: real("at_sec").notNull(),
-    detections: text("detections", { mode: "json" }).$type<Record<string, unknown>[]>().notNull(),
+    detections: text("detections", { mode: "json" }).$type<WorkflowDetection[]>().notNull(),
     image: text("image", { mode: "json" }).$type<{ width: number; height: number }>().notNull(),
     createdAt: integer("created_at", { mode: "timestamp_ms" })
       .notNull()

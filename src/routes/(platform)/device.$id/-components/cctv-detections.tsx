@@ -4,7 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StateMessage } from "#/components/state-message";
 import { Button } from "#/components/ui/button";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
-import { formatCount, formatExact, formatLabel, formatMoment } from "#/lib/format";
+import { assetUrl } from "#/lib/assets";
+import { formatCount, formatExact, formatMoment } from "#/lib/format";
 import type { DeviceDetail } from "#/lib/functions/facility";
 import type { RecordingRow, VideoFrameRow } from "#/lib/functions/recordings";
 import { getPlugin } from "#/lib/monitoring/plugins";
@@ -78,7 +79,7 @@ function DetectionViewer({ frames, recordings }: { frames: VideoFrameRow[]; reco
   const [index, setIndex] = useState(last);
   const [isPlaying, setIsPlaying] = useState(false);
   const { frame, time } = shown[Math.min(index, last)];
-  const description = describeDetections(frame, formatLabel);
+  const description = describeDetections(frame);
 
   const goTo = useCallback(
     (next: number) => {
@@ -264,10 +265,10 @@ function FrameStrip({
                 className="aspect-video w-full bg-black object-contain"
                 decoding="async"
                 loading="lazy"
-                src={`/assets/${encodeURIComponent(frame.assetId)}`}
+                src={assetUrl(frame.assetId)}
               />
               <span className="block truncate px-2 pt-1 text-[11px]">
-                {describeDetections(frame, formatLabel) || "Nothing detected"}
+                {describeDetections(frame) || "Nothing detected"}
               </span>
               <time className="block px-2 pb-1 text-[11px] text-muted-foreground tabular-nums">
                 {formatMoment(time)}

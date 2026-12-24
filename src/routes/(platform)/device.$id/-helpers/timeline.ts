@@ -1,3 +1,4 @@
+import { formatLabel } from "#/lib/format";
 import type { RecordingRow, VideoFrameRow } from "#/lib/functions/recordings";
 
 /** One recording's place on a timeline that joins them all. Positions are in seconds. */
@@ -57,7 +58,7 @@ export function framesOf(recordingId: string, frames: VideoFrameRow[]): VideoFra
 }
 
 /** What was detected in a frame, such as "Person ×2, Truck". */
-export function describeDetections(frame: VideoFrameRow, formatLabel: (label: string) => string): string {
+export function describeDetections(frame: VideoFrameRow): string {
   const counts = new Map<string, number>();
   for (const { label } of frame.detections) if (label) counts.set(label, (counts.get(label) ?? 0) + 1);
   return [...counts].map(([label, count]) => formatLabel(label) + (count > 1 ? ` ×${count}` : "")).join(", ");

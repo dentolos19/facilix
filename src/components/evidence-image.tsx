@@ -9,7 +9,7 @@ export interface DetectionBox {
   height: number;
 }
 
-export interface EvidenceImageProps {
+interface EvidenceImageProps {
   src: string;
   alt: string;
   width: number;

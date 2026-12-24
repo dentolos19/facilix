@@ -15,6 +15,7 @@ import { toggleFullscreen } from "#/components/cctv-player";
 import { severityStyle, StatusIcon } from "#/components/status-indicator";
 import { Button } from "#/components/ui/button";
 import { Spinner } from "#/components/ui/spinner";
+import { assetUrl } from "#/lib/assets";
 import { formatCount, formatDuration, formatExact, formatLabel, formatMoment } from "#/lib/format";
 import type { VideoFrameRow } from "#/lib/functions/recordings";
 import { cn } from "#/lib/utils";
@@ -58,7 +59,7 @@ export function PlaybackPlayer({ frames, segments }: { frames: VideoFrameRow[]; 
     const video = videoRef.current;
     if (!video) return;
     setState("loading");
-    video.src = `/assets/${encodeURIComponent(recording.assetId)}`;
+    video.src = assetUrl(recording.assetId);
     video.load();
     // The browser may refuse to start without a click. The player then stays paused.
     video.play().catch(() => {});
@@ -92,8 +93,6 @@ export function PlaybackPlayer({ frames, segments }: { frames: VideoFrameRow[]; 
     else if (video.paused) video.play().catch(() => {});
     else video.pause();
   }, [seekTo, segment.start, state]);
-
-  const enterFullscreen = () => toggleFullscreen(frameRef.current, videoRef.current);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -247,7 +246,7 @@ export function PlaybackPlayer({ frames, segments }: { frames: VideoFrameRow[]; 
             </Button>
             <Button
               aria-label="Full screen"
-              onClick={enterFullscreen}
+              onClick={() => toggleFullscreen(frameRef.current, videoRef.current)}
               size="icon"
               title="Full screen (F)"
               variant="ghost"
@@ -293,8 +292,8 @@ function RecordingList({
       <ul className="relative max-h-56 divide-y overflow-y-auto border-t" ref={listRef}>
         {segments
           .map(({ duration, recording }, index) => {
-            const alert =
-              recording.data?.alerts?.find(({ severity }) => severity === "error") ?? recording.data?.alerts?.[0];
+            const alerts = recording.data.matchedAlerts ?? [];
+            const alert = alerts.find(({ severity }) => severity === "error") ?? alerts[0];
             const isCurrent = index === currentIndex;
             return (
               <li key={recording.id}>
@@ -331,9 +330,10 @@ function RecordingDetails({
   segment: Segment;
 }) {
   const { data, id } = segment.recording;
-  const counts = Object.entries(data?.detectionCounts ?? {})
+  const counts = Object.entries(data.detectionCounts ?? {})
     .filter(([label]) => !label.startsWith("__"))
     .sort(([, a], [, b]) => b - a);
+  const sceneSummary = data.sceneResults?.find(({ summary }) => summary)?.summary;
   const recordingFrames = framesOf(id, frames);
 
   return (
@@ -341,7 +341,7 @@ function RecordingDetails({
       <SidebarSection title="Detected">
         {counts.length === 0 ? (
           <p className="text-xs text-muted-foreground">
-            {data?.analyzedAt ? "Nothing was detected in this recording." : "This recording has not been analyzed."}
+            {data.analyzedAt ? "Nothing was detected in this recording." : "This recording has not been analyzed."}
           </p>
         ) : (
           <ul className="flex flex-col gap-1.5 text-xs">
@@ -364,7 +364,7 @@ function RecordingDetails({
                 >
                   <DetectionFrame alt="" className="aspect-video w-full bg-black" frame={frame} />
                   <span className="block truncate px-2 py-1 text-[11px] text-muted-foreground">
-                    {formatClock(frame.atSec)}, {describeDetections(frame, formatLabel)}
+                    {formatClock(frame.atSec)}, {describeDetections(frame)}
                   </span>
                 </button>
               </li>
@@ -372,9 +372,9 @@ function RecordingDetails({
           </ul>
         ) : null}
       </SidebarSection>
-      {data?.sceneSummary ? (
+      {sceneSummary ? (
         <SidebarSection title="Scene Summary">
-          <p className="text-xs leading-relaxed">{data.sceneSummary}</p>
+          <p className="text-xs leading-relaxed">{sceneSummary}</p>
           <p className="mt-2 text-xs text-muted-foreground">Written by AI. Check it against the recording.</p>
         </SidebarSection>
       ) : null}

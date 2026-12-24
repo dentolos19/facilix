@@ -6,6 +6,7 @@ import { type DetectionBox, EvidenceImage } from "#/components/evidence-image";
 import { SeverityBadge, severityStyle, StatusIcon } from "#/components/status-indicator";
 import { Button } from "#/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "#/components/ui/dialog";
+import { getDetectionRect } from "#/lib/detections";
 import {
   formatCount,
   formatDuration,
@@ -15,6 +16,7 @@ import {
   formatRelativeInline,
 } from "#/lib/format";
 import type { FacilityEventAttachmentRow, FacilityEventView } from "#/lib/functions/events";
+import { isRecord } from "#/lib/json";
 import { cn } from "#/lib/utils";
 
 import { DetailsPanel, DetailsSection } from "./details-panel";
@@ -410,7 +412,7 @@ function EventEvidenceImage({
 
     return rawDetections.flatMap((item) => {
       if (!isRecord(item)) return [];
-      const box = getDetectionBox(item);
+      const box = getDetectionRect(item);
       if (!box) return [];
       const confidence = typeof item.confidence === "number" && Number.isFinite(item.confidence) ? item.confidence : 0;
       return [{ label: typeof item.label === "string" ? item.label : "detection", confidence, ...box }];
@@ -431,29 +433,6 @@ function EventEvidenceImage({
       width={imageSize?.width ?? 0}
     />
   );
-}
-
-function getDetectionBox(item: Record<string, unknown>) {
-  if (isRecord(item.box)) {
-    const xmin = toFiniteNumber(item.box.xmin);
-    const ymin = toFiniteNumber(item.box.ymin);
-    const xmax = toFiniteNumber(item.box.xmax);
-    const ymax = toFiniteNumber(item.box.ymax);
-    if (xmin !== null && ymin !== null && xmax !== null && ymax !== null && xmax > xmin && ymax > ymin) {
-      return { x: xmin, y: ymin, width: xmax - xmin, height: ymax - ymin };
-    }
-  }
-
-  const prediction = isRecord(item.prediction) ? item.prediction : isRecord(item.detection) ? item.detection : null;
-  if (!prediction) return null;
-
-  const x = toFiniteNumber(prediction.x);
-  const y = toFiniteNumber(prediction.y);
-  const width = toFiniteNumber(prediction.width);
-  const height = toFiniteNumber(prediction.height);
-  if (x === null || y === null || width === null || height === null || width <= 0 || height <= 0) return null;
-
-  return { x: x - width / 2, y: y - height / 2, width, height };
 }
 
 function buildAttachmentContext(
@@ -545,10 +524,6 @@ function formatValue(key: keyof typeof VALUE_LABELS, value: unknown, data: Recor
 
 function asText(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value : null;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function toStringArray(value: unknown): string[] {

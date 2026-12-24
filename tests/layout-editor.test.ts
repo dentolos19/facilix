@@ -181,8 +181,8 @@ describe("playback timeline", () => {
       frame("other", { segmentId: "r2" }),
     ]);
     expect(frames.map(({ assetId }) => assetId)).toEqual(["shared", "late"]);
-    expect(describeDetections(frames[0], (label) => label.toUpperCase())).toBe("PERSON, TRUCK");
-    expect(describeDetections(frame("f", { detections: [person, person] }), String)).toBe("person ×2");
+    expect(describeDetections(frames[0])).toBe("Person, Truck");
+    expect(describeDetections(frame("f", { detections: [person, person] }))).toBe("Person ×2");
   });
 
   test("a frame is dated by when it was filmed", () => {
