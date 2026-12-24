@@ -54,7 +54,6 @@ export function FacilityMapCard({ data }: { data: UiFacilityMap }) {
 /** A still drawing of the facility map, where each device opens its page. */
 function FacilityPlan({ className, data }: { className?: string; data: UiFacilityMap }) {
   const [named, setNamed] = useState<UiFacilityMapItem | null>(null);
-  const highlighted = new Set(data.highlightedDeviceIds);
 
   return (
     <div className={cn("relative flex", className)}>
@@ -75,12 +74,7 @@ function FacilityPlan({ className, data }: { className?: string; data: UiFacilit
               </text>
             </g>
           ) : (
-            <PlanDevice
-              isDimmed={highlighted.size > 0 && !highlighted.has(item.id)}
-              item={item}
-              key={item.id}
-              onNamed={setNamed}
-            />
+            <PlanDevice item={item} key={item.id} onNamed={setNamed} />
           ),
         )}
       </svg>
@@ -97,12 +91,11 @@ function FacilityPlan({ className, data }: { className?: string; data: UiFacilit
 }
 
 interface PlanDeviceProps {
-  isDimmed: boolean;
   item: UiFacilityMapItem;
   onNamed: (item: UiFacilityMapItem | null) => void;
 }
 
-function PlanDevice({ isDimmed, item, onNamed }: PlanDeviceProps) {
+function PlanDevice({ item, onNamed }: PlanDeviceProps) {
   const Icon = PLACEABLE_ITEMS.find((candidate) => candidate.label === item.type)?.icon ?? MapIcon;
   const status = deviceStatusStyle(item.status);
   const StatusGlyph = status.icon;
@@ -119,7 +112,6 @@ function PlanDevice({ isDimmed, item, onNamed }: PlanDeviceProps) {
       onMouseEnter={() => onNamed(item)}
       onMouseLeave={() => onNamed(null)}
       params={{ id: item.id }}
-      style={{ opacity: isDimmed ? 0.45 : 1 }}
       to="/device/$id"
     >
       <circle

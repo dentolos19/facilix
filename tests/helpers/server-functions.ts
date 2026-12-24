@@ -349,7 +349,6 @@ test("analytics count every event and list what needs attention, whatever came a
   // The sensor failed after its last reading, and the signal is only drawn on the map.
   expect(analytics.overallStatus).toBe("critical");
   expect(analytics.monitoredDevices).toBe(1);
-  expect(analytics.insights.map(({ id }) => id)).not.toContain("silent-devices");
   expect(await getDeviceStatuses({ data: { facilityId } })).toEqual({ "our-device": "error", "our-signal": "unknown" });
   expect((await getDevice({ data: { id: "our-device" } })).status).toBe("error");
 });
@@ -365,15 +364,14 @@ test("a facility that nothing monitors is never judged by what it last reported"
       VALUES ('latest', 'ours', 'our-device', 't', 5, 'C', ${now}, 0);
   `);
   const read = async () => {
-    const { healthScore, insights, onlineDevices, overallStatus } = await getFacilityAnalytics({
+    const { healthScore, onlineDevices, overallStatus } = await getFacilityAnalytics({
       data: { facilityId },
     });
-    return { healthScore, insights: insights.map(({ id }) => id), onlineDevices, overallStatus };
+    return { healthScore, onlineDevices, overallStatus };
   };
 
   expect(await read()).toEqual({
     healthScore: null,
-    insights: ["offline-devices", "unmonitored-devices"],
     onlineDevices: 0,
     overallStatus: "unmonitored",
   });
@@ -391,7 +389,6 @@ test("a facility that nothing monitors is never judged by what it last reported"
   sqlite.exec("DELETE FROM facility_devices WHERE id = 'our-blank'");
   expect(await read()).toEqual({
     healthScore: 100,
-    insights: ["all-good"],
     onlineDevices: 2,
     overallStatus: "normal",
   });

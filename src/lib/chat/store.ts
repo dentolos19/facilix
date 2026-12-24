@@ -1,4 +1,4 @@
-import { ChatClient, type ConnectionStatus, type UIMessage } from "@tanstack/ai-client";
+import { ChatClient, type UIMessage } from "@tanstack/ai-client";
 import { fetchServerSentEvents } from "@tanstack/ai-react";
 import { createStore } from "@tanstack/react-store";
 
@@ -6,13 +6,9 @@ import { ChatRefusedError, resolveChatError } from "#/lib/chat/errors";
 import { localChatPersistence } from "#/lib/chat/persistence";
 
 export interface FacilityChatState {
-  messages: Array<UIMessage>;
+  messages: UIMessage[];
   isLoading: boolean;
   error: Error | undefined;
-  status: "ready" | "submitted" | "streaming" | "error";
-  isSubscribed: boolean;
-  connectionStatus: ConnectionStatus;
-  sessionGenerating: boolean;
 }
 
 interface ChatEntry {
@@ -20,17 +16,7 @@ interface ChatEntry {
   state: FacilityChatState;
 }
 
-function createInitialState(): FacilityChatState {
-  return {
-    messages: [],
-    isLoading: false,
-    error: undefined,
-    status: "ready",
-    isSubscribed: false,
-    connectionStatus: "disconnected",
-    sessionGenerating: false,
-  };
-}
+export const chatStore = createStore<{ clients: Map<string, ChatEntry> }>({ clients: new Map() });
 
 /** Shows the server's own message for a refused request, such as a rate limit, instead of its status code. */
 function makeFetchChat(onRefusal: (message: string | undefined) => void) {
@@ -61,56 +47,27 @@ function makeClient(facilityId: string): ChatClient {
       if (!error) refusedMessage = undefined;
       updateEntry(facilityId, { error: resolveChatError(error, refusedMessage) });
     },
-    onStatusChange: (status) => updateEntry(facilityId, { status }),
-    onSubscriptionChange: (isSubscribed) => updateEntry(facilityId, { isSubscribed }),
-    onConnectionStatusChange: (connectionStatus) => updateEntry(facilityId, { connectionStatus }),
-    onSessionGeneratingChange: (sessionGenerating) => updateEntry(facilityId, { sessionGenerating }),
   });
+}
+
+function setEntry(facilityId: string, entry: ChatEntry) {
+  chatStore.setState(({ clients }) => ({ clients: new Map(clients).set(facilityId, entry) }));
 }
 
 function updateEntry(facilityId: string, patch: Partial<FacilityChatState>) {
-  chatStore.setState((state) => {
-    const entry = state.clients.get(facilityId);
-    if (!entry) return state;
-    const next: ChatEntry = { ...entry, state: { ...entry.state, ...patch } };
-    const clients = new Map(state.clients);
-    clients.set(facilityId, next);
-    return { clients };
-  });
+  const entry = chatStore.state.clients.get(facilityId);
+  if (entry) setEntry(facilityId, { ...entry, state: { ...entry.state, ...patch } });
 }
 
-function ensureEntry(facilityId: string): ChatEntry {
+/** A facility's chat, which starts once and then lives as long as the page, so it survives navigation. */
+export function getChatEntry(facilityId: string): ChatEntry {
   const existing = chatStore.state.clients.get(facilityId);
   if (existing) return existing;
 
   const client = makeClient(facilityId);
-
-  // Load persisted messages before the entry is visible so the store
-  // never publishes an empty state when history exists.
-  const messages = client.getMessages();
-  const state: FacilityChatState = { ...createInitialState(), messages };
-  const entry: ChatEntry = { client, state };
-
-  // Start the background subscription so the session survives navigation.
+  // The saved messages come with the entry, so the store never shows an empty chat first.
+  const entry: ChatEntry = { client, state: { messages: client.getMessages(), isLoading: false, error: undefined } };
   client.subscribe();
-
-  chatStore.setState((previous) => {
-    const clients = new Map(previous.clients);
-    clients.set(facilityId, entry);
-    return { clients };
-  });
-
+  setEntry(facilityId, entry);
   return entry;
-}
-
-interface ChatStoreState {
-  clients: Map<string, ChatEntry>;
-}
-
-export const chatStore = createStore<ChatStoreState>({
-  clients: new Map(),
-});
-
-export function getChatEntry(facilityId: string): ChatEntry {
-  return ensureEntry(facilityId);
 }

@@ -37,6 +37,7 @@ import {
 import { useFacilityChat } from "#/hooks/use-chat";
 import { chatErrorMessage } from "#/lib/chat/errors";
 import type { UiPayload } from "#/lib/chat/ui";
+import { isRecord } from "#/lib/json";
 import { cn } from "#/lib/utils";
 
 import { DeviceListCard } from "./chat/device-list-card";
@@ -113,10 +114,10 @@ function toolPresentation(name: string) {
 }
 
 function toolInput(part: ToolCallPart): Record<string, unknown> {
-  if (part.input && typeof part.input === "object") return part.input as Record<string, unknown>;
+  if (isRecord(part.input)) return part.input;
   try {
-    const parsed = JSON.parse(part.arguments) as unknown;
-    return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
+    const parsed: unknown = JSON.parse(part.arguments);
+    return isRecord(parsed) ? parsed : {};
   } catch {
     return {};
   }
@@ -141,11 +142,8 @@ function toolDetail(part: ToolCallPart): string | null {
 
 function extractUiPayloads(part: ToolCallPart): UiPayload[] {
   if (part.state !== "complete") return [];
-  const output = (part as Record<string, unknown>).output;
-  if (!output || typeof output !== "object") return [];
-  const ui = (output as Record<string, unknown>).ui;
-  if (!Array.isArray(ui)) return [];
-  return ui as UiPayload[];
+  const { output } = part as { output?: unknown };
+  return isRecord(output) && Array.isArray(output.ui) ? (output.ui as UiPayload[]) : [];
 }
 
 function mergeAssistantMessages(messages: UIMessage[]): UIMessage[] {
@@ -318,8 +316,7 @@ function ChatMessage({ facilityId, isLatest, isLoading, message }: ChatMessagePr
   );
   const toolParts = message.parts.filter((part): part is ToolCallPart => part.type === "tool-call");
   const thinkingParts = message.parts.filter((part): part is ThinkingPart => part.type === "thinking");
-  const completedToolParts = toolParts.filter((part) => part.state === "complete");
-  const uiPayloads = useMemo(() => completedToolParts.flatMap(extractUiPayloads), [completedToolParts]);
+  const uiPayloads = toolParts.flatMap(extractUiPayloads);
   const hasVisibleContent =
     textParts.some((part) => part.content.trim()) || toolParts.length > 0 || thinkingParts.length > 0;
 

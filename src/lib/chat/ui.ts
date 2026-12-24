@@ -1,6 +1,11 @@
-import type { JsonObject } from "#/lib/json";
+import type { RecentAlert } from "#/lib/functions/analytics";
 import type { OverallStatus } from "#/lib/monitoring/health";
 import type { PlacedItemType } from "#/lib/placed-items";
+
+/*
+ * What the assistant's tools send for the cards under an answer. Browsers keep these with the conversation, so a new
+ * field must be optional.
+ */
 
 export interface UiFacilitySummary {
   facilityName: string;
@@ -9,7 +14,6 @@ export interface UiFacilitySummary {
   onlineCount: number;
   errorCount: number;
   offlineCount: number;
-  eventCount: number;
   healthScore: number | null;
   /** Missing from conversations saved before it was added. */
   overallStatus?: OverallStatus;
@@ -24,14 +28,10 @@ export interface UiFacilityMapItem {
   y: number;
   width: number;
   height: number;
-  zoneId: string | null;
-  zoneName: string | null;
-  props: JsonObject;
 }
 
 export interface UiFacilityMap {
   items: UiFacilityMapItem[];
-  highlightedDeviceIds: string[];
 }
 
 export interface UiDeviceEntry {
@@ -39,22 +39,8 @@ export interface UiDeviceEntry {
   name: string;
   type: string;
   status: string;
-  zoneId: string | null;
   zoneName: string | null;
-  notes: string | null;
-  latestReading: UiSensorReading | null;
-}
-
-export interface UiSensorReading {
-  sensorType: string;
-  value: number;
-  unit: string;
-  status: string;
-  secondaryValue: number | null;
-  secondaryUnit: string | null;
-  batteryPct: number | null;
-  signalRssiDbm: number | null;
-  timestamp: string;
+  latestReading: { value: number; unit: string } | null;
 }
 
 export interface UiSensorHistoryEntry {
@@ -63,42 +49,24 @@ export interface UiSensorHistoryEntry {
   sensorType: string;
   value: number;
   unit: string;
-  status: string;
-  batteryPct: number | null;
   timestamp: string;
 }
 
 export interface UiSensorHistory {
+  /** Newest first. */
   readings: UiSensorHistoryEntry[];
 }
 
-export interface UiEventEntry {
-  id: string;
-  deviceId: string | null;
-  deviceName: string | null;
-  severity: string;
-  type: string;
-  message: string;
-  createdAt: string;
-  zoneName: string | null;
-  hasMedia: boolean;
-  mediaCount: number;
-}
-
 export interface UiEventList {
-  count: number;
-  events: UiEventEntry[];
-  deviceFilter?: string;
+  events: RecentAlert[];
 }
 
 export interface UiMediaEntry {
   id: string;
   kind: "image" | "video" | "unknown";
   source: "recording" | "detection" | "event";
-  deviceId: string | null;
   name: string;
   url: string;
-  thumbnailUrl?: string;
   durationSec?: number | null;
   createdAt: string;
 }
@@ -111,7 +79,6 @@ export interface UiMediaInspection {
   assetName: string;
   assetType: string;
   assetUrl: string;
-  status: string;
   answer: string;
 }
 

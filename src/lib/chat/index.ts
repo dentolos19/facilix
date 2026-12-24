@@ -6,7 +6,7 @@ import { z } from "zod";
 import { describeMedia } from "#/lib/ai";
 import { DAILY_AI_MESSAGE, spendAiRequest } from "#/lib/ai-usage.server";
 import { assetUrl } from "#/lib/assets";
-import type { UiPayload } from "#/lib/chat/ui";
+import type { UiMediaEntry, UiPayload } from "#/lib/chat/ui";
 import { createDatabase, idList, schema } from "#/lib/database";
 import { HttpError, logError } from "#/lib/http.server";
 import type { JsonObject } from "#/lib/json";
@@ -69,10 +69,6 @@ const inspectFacilityMediaDefinition = toolDefinition({
     question: z.string().min(1).max(1000),
   }),
 });
-
-function toIso(value: Date | string | number): string {
-  return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
-}
 
 async function getAssetMetadata(assetIds: string[]) {
   if (assetIds.length === 0) return new Map<string, { name: string; type: string; size: number }>();
@@ -150,76 +146,12 @@ export function createChatTools(facilityId: string, userId: string) {
         criticalCounts[0]?.count ?? 0,
         monitoring,
       );
-      const eventCount = eventCounts[0]?.count ?? 0;
-      const layoutItems = (facility.data?.items ?? []).map((lay) => ({
-        id: lay.id,
-        x: lay.x,
-        y: lay.y,
-        width: lay.width,
-        height: lay.height,
-      }));
-      const layoutById = new Map(layoutItems.map((l) => [l.id, l]));
-
-      const mapItems = devices.map((device) => {
-        const lay = layoutById.get(device.id);
-        const zoneName = device.zoneId ? (zoneNames.get(device.zoneId) ?? null) : null;
-        return {
-          id: device.id,
-          type: device.type as "CCTV" | "Sensor" | "Signal",
-          name: device.name,
-          status: device.status,
-          x: lay?.x ?? 0,
-          y: lay?.y ?? 0,
-          width: lay?.width ?? 36,
-          height: lay?.height ?? 36,
-          zoneId: device.zoneId,
-          zoneName,
-          props: withoutSecrets(device.data),
-        };
-      });
-
-      const zoneMapItems = zones.map((zone) => {
-        const lay = layoutById.get(zone.id);
-        return {
-          id: zone.id,
-          type: "Zone" as const,
-          name: zone.name,
-          status: "active",
-          x: lay?.x ?? 0,
-          y: lay?.y ?? 0,
-          width: lay?.width ?? 140,
-          height: lay?.height ?? 90,
-          zoneId: null,
-          zoneName: null,
-          props: zone.data,
-        };
-      });
-
-      const deviceListItems = devices.map((device) => {
-        const latest = latestReadingByDevice.get(device.id);
-        return {
-          id: device.id,
-          name: device.name,
-          type: device.type,
-          status: device.status,
-          zoneId: device.zoneId,
-          zoneName: device.zoneId ? (zoneNames.get(device.zoneId) ?? null) : null,
-          notes: device.notes,
-          latestReading: latest
-            ? {
-                sensorType: latest.sensorType,
-                value: latest.value,
-                unit: latest.unit,
-                status: latest.status,
-                secondaryValue: latest.secondaryValue,
-                secondaryUnit: latest.secondaryUnit,
-                batteryPct: latest.batteryPct,
-                signalRssiDbm: latest.signalRssiDbm,
-                timestamp: toIso(latest.timestamp),
-              }
-            : null,
-        };
-      });
+      const zoneNameOf = (device: (typeof devices)[number]) => zoneNames.get(device.zoneId ?? "") ?? null;
+      const layout = new Map(facility.data?.items?.map((item) => [item.id, item]));
+      const place = (id: string, width: number, height: number) => {
+        const item = layout.get(id);
+        return { x: item?.x ?? 0, y: item?.y ?? 0, width: item?.width ?? width, height: item?.height ?? height };
+      };
 
       const ui: UiPayload[] = [
         {
@@ -231,7 +163,6 @@ export function createChatTools(facilityId: string, userId: string) {
             onlineCount: devices.filter((device) => isReporting(device.status)).length,
             errorCount: devices.filter((device) => device.status === "error").length,
             offlineCount: devices.filter((device) => device.status === "offline").length,
-            eventCount,
             healthScore,
             overallStatus,
           },
@@ -239,13 +170,37 @@ export function createChatTools(facilityId: string, userId: string) {
         {
           kind: "facility-map",
           data: {
-            items: [...zoneMapItems, ...mapItems],
-            highlightedDeviceIds: [],
+            items: [
+              ...zones.map(({ id, name }) => ({
+                id,
+                type: "Zone" as const,
+                name,
+                status: "active",
+                ...place(id, 140, 90),
+              })),
+              ...devices.map(({ id, name, status, type }) => ({
+                id,
+                type: type as "CCTV" | "Sensor" | "Signal",
+                name,
+                status,
+                ...place(id, 36, 36),
+              })),
+            ],
           },
         },
         {
           kind: "device-list",
-          data: deviceListItems,
+          data: devices.map((device) => {
+            const latest = latestReadingByDevice.get(device.id);
+            return {
+              id: device.id,
+              name: device.name,
+              type: device.type,
+              status: device.status,
+              zoneName: zoneNameOf(device),
+              latestReading: latest ? { value: latest.value, unit: latest.unit } : null,
+            };
+          }),
         },
       ];
 
@@ -255,10 +210,11 @@ export function createChatTools(facilityId: string, userId: string) {
           name: facility.name,
           status: overallStatus,
           monitoring,
+          eventCount: eventCounts[0]?.count ?? 0,
           configuration: facility.data,
           settings: facility.settings,
-          createdAt: toIso(facility.createdAt),
-          updatedAt: toIso(facility.updatedAt),
+          createdAt: facility.createdAt.toISOString(),
+          updatedAt: facility.updatedAt.toISOString(),
         },
         zones: zones.map((zone) => ({
           id: zone.id,
@@ -274,7 +230,7 @@ export function createChatTools(facilityId: string, userId: string) {
             type: device.type,
             status: device.status,
             zoneId: device.zoneId,
-            zoneName: device.zoneId ? (zoneNames.get(device.zoneId) ?? null) : null,
+            zoneName: zoneNameOf(device),
             notes: device.notes,
             configuration: withoutSecrets(device.data),
             latestSensorReading: latest
@@ -287,7 +243,7 @@ export function createChatTools(facilityId: string, userId: string) {
                   secondaryUnit: latest.secondaryUnit,
                   batteryPct: latest.batteryPct,
                   signalRssiDbm: latest.signalRssiDbm,
-                  timestamp: toIso(latest.timestamp),
+                  timestamp: latest.timestamp.toISOString(),
                 }
               : null,
           };
@@ -340,49 +296,35 @@ export function createChatTools(facilityId: string, userId: string) {
               .select({ id: schema.facilityDevice.id, name: schema.facilityDevice.name })
               .from(schema.facilityDevice)
               .where(eq(schema.facilityDevice.facilityId, facilityId));
-      const deviceNameMap = new Map(deviceRows.map((d) => [d.id, d.name]));
-      return {
-        count: events.length,
-        events: events.map((event) => ({
-          id: event.id,
-          deviceId: event.deviceId,
-          severity: event.severity,
-          type: event.type,
-          message: event.message,
-          data: event.data,
-          createdAt: toIso(event.createdAt),
-          attachments: (attachmentsByEvent.get(event.id) ?? []).map((attachment) => ({
-            assetId: attachment.assetId,
-            kind: attachment.kind,
-            variant: attachment.variant,
-            role: attachment.role,
-            metadata: attachment.metadata,
-            media: metadata.get(attachment.assetId) ?? null,
-            url: assetUrl(attachment.assetId),
-          })),
+      const deviceNames = new Map(deviceRows.map((device) => [device.id, device.name]));
+      const results = events.map((event) => ({
+        id: event.id,
+        deviceId: event.deviceId,
+        deviceName: deviceNames.get(event.deviceId ?? "") ?? null,
+        severity: event.severity,
+        type: event.type,
+        message: event.message,
+        data: event.data,
+        createdAt: event.createdAt.toISOString(),
+        attachments: (attachmentsByEvent.get(event.id) ?? []).map((attachment) => ({
+          assetId: attachment.assetId,
+          kind: attachment.kind,
+          variant: attachment.variant,
+          role: attachment.role,
+          metadata: attachment.metadata,
+          media: metadata.get(attachment.assetId) ?? null,
+          url: assetUrl(attachment.assetId),
         })),
-        ui: [
-          {
-            kind: "event-list",
-            data: {
-              count: events.length,
-              events: events.map((event) => ({
-                id: event.id,
-                deviceId: event.deviceId,
-                deviceName: event.deviceId ? (deviceNameMap.get(event.deviceId) ?? null) : null,
-                severity: event.severity,
-                type: event.type,
-                message: event.message,
-                createdAt: toIso(event.createdAt),
-                zoneName: null,
-                hasMedia: (attachmentsByEvent.get(event.id) ?? []).length > 0,
-                mediaCount: (attachmentsByEvent.get(event.id) ?? []).length,
-              })),
-              deviceFilter: deviceId ?? undefined,
-            },
-          },
-        ] as UiPayload[],
-      };
+      }));
+      const cards = results.map(({ createdAt, deviceName, id, message, severity }) => ({
+        id,
+        deviceName,
+        severity,
+        message,
+        createdAt,
+      }));
+      const ui: UiPayload[] = [{ kind: "event-list", data: { events: cards } }];
+      return { count: results.length, events: results, ui };
     }),
   );
 
@@ -419,30 +361,19 @@ export function createChatTools(facilityId: string, userId: string) {
         batteryPct: reading.batteryPct,
         signalRssiDbm: reading.signalRssiDbm,
         source: reading.source,
-        timestamp: toIso(reading.timestamp),
+        timestamp: reading.timestamp.toISOString(),
       }));
 
-      return {
-        count: readings.length,
-        readings: readingsData,
-        ui: [
-          {
-            kind: "sensor-history",
-            data: {
-              readings: readingsData.map((r) => ({
-                deviceId: r.deviceId,
-                deviceName: r.deviceName,
-                sensorType: r.sensorType,
-                value: r.value,
-                unit: r.unit,
-                status: r.status,
-                batteryPct: r.batteryPct,
-                timestamp: r.timestamp,
-              })),
-            },
-          },
-        ] as UiPayload[],
-      };
+      const cards = readingsData.map(({ deviceId, deviceName, sensorType, timestamp, unit, value }) => ({
+        deviceId,
+        deviceName,
+        sensorType,
+        value,
+        unit,
+        timestamp,
+      }));
+      const ui: UiPayload[] = [{ kind: "sensor-history", data: { readings: cards } }];
+      return { count: readingsData.length, readings: readingsData, ui };
     }),
   );
 
@@ -508,72 +439,31 @@ export function createChatTools(facilityId: string, userId: string) {
         url: assetUrl(assetId),
       });
 
-      function mediaKind(type: string): "image" | "video" | "unknown" {
-        if (type.startsWith("video/")) return "video";
-        if (type.startsWith("image/")) return "image";
-        return "unknown";
-      }
-
-      const recordingEntries = {
-        kind: "media-gallery",
-        data: {
-          entries: [
-            ...recordings.map((recording) => {
-              const m = media(recording.assetId);
-              return {
-                id: recording.id,
-                kind: mediaKind(m.type),
-                source: "recording" as const,
-                deviceId: recording.deviceId,
-                name: m.name,
-                url: m.url,
-                durationSec: recording.durationSec,
-                createdAt: toIso(recording.startedAt),
-              };
-            }),
-            ...detections.flatMap((row) => {
-              const m = media(row.assetId);
-              return [
-                {
-                  id: `${row.id}-frame`,
-                  kind: mediaKind(m.type),
-                  source: "detection",
-                  deviceId: row.deviceId,
-                  name: m.name,
-                  url: m.url,
-                  createdAt: toIso(row.createdAt),
-                },
-              ];
-            }),
-            ...eventMedia.map((attachment) => {
-              const m = media(attachment.assetId);
-              return {
-                id: `event-${attachment.eventId}-${attachment.assetId}`,
-                kind: mediaKind(
-                  attachment.kind === "video"
-                    ? "video/"
-                    : attachment.kind === "image"
-                      ? "image/"
-                      : "application/octet-stream",
-                ),
-                source: "event" as const,
-                deviceId: attachment.deviceId,
-                name: m.name,
-                url: m.url,
-                createdAt: toIso(attachment.createdAt),
-              };
-            }),
-          ],
-        },
+      const card = (id: string, source: UiMediaEntry["source"], assetId: string, createdAt: Date) => {
+        const { name, type, url } = media(assetId);
+        const kind = type.startsWith("video/") ? "video" : type.startsWith("image/") ? "image" : "unknown";
+        return { id, kind, source, name, url, createdAt: createdAt.toISOString() } satisfies UiMediaEntry;
       };
+      const entries: UiMediaEntry[] = [
+        ...recordings.map(({ assetId, durationSec, id, startedAt }) => ({
+          ...card(id, "recording", assetId, startedAt),
+          durationSec,
+        })),
+        ...detections.map(({ assetId, createdAt, id }) => card(`${id}-frame`, "detection", assetId, createdAt)),
+        ...eventMedia.map(({ assetId, createdAt, eventId, kind }) => ({
+          ...card(`event-${eventId}-${assetId}`, "event", assetId, createdAt),
+          kind,
+        })),
+      ];
+      const ui: UiPayload[] = [{ kind: "media-gallery", data: { entries } }];
 
       return {
         recordings: recordings.map((recording) => ({
           id: recording.id,
           deviceId: recording.deviceId,
           durationSec: recording.durationSec,
-          startedAt: toIso(recording.startedAt),
-          endedAt: recording.endedAt ? toIso(recording.endedAt) : null,
+          startedAt: recording.startedAt.toISOString(),
+          endedAt: recording.endedAt?.toISOString() ?? null,
           analysis: recording.data,
           media: media(recording.assetId),
         })),
@@ -596,10 +486,10 @@ export function createChatTools(facilityId: string, userId: string) {
           variant: attachment.variant,
           role: attachment.role,
           metadata: attachment.metadata,
-          createdAt: toIso(attachment.createdAt),
+          createdAt: attachment.createdAt.toISOString(),
           media: media(attachment.assetId),
         })),
-        ui: [recordingEntries] as UiPayload[],
+        ui,
       };
     }),
   );
@@ -652,39 +542,18 @@ export function createChatTools(facilityId: string, userId: string) {
       if (inspectable && !(await spendAiRequest(env.DATABASE, userId))) throw new HttpError(429, DAILY_AI_MESSAGE);
       const answer = inspectable ? await describeMedia(bytes, asset.type, prompt, { maxTokens: 800 }) : null;
 
-      const inspectionResult = {
+      const result = {
         status: answer ? "inspected" : "unsupported",
         answer:
           answer ??
           `Media type ${asset.type} cannot be visually inspected, but its metadata is available to the assistant.`,
-        asset: {
-          id: asset.id,
-          name: asset.name,
-          type: asset.type,
-          size: asset.size,
-          url: assetUrl(asset.id),
-        },
+        asset: { id: asset.id, name: asset.name, type: asset.type, size: asset.size, url: assetUrl(asset.id) },
       };
+      if (!answer) return result;
 
-      if (answer) {
-        return {
-          ...inspectionResult,
-          ui: [
-            {
-              kind: "media-inspection",
-              data: {
-                assetName: asset.name,
-                assetType: asset.type,
-                assetUrl: assetUrl(asset.id),
-                status: "inspected",
-                answer,
-              },
-            },
-          ] as UiPayload[],
-        };
-      }
-
-      return inspectionResult;
+      const card = { assetName: asset.name, assetType: asset.type, assetUrl: assetUrl(asset.id), answer };
+      const ui: UiPayload[] = [{ kind: "media-inspection", data: card }];
+      return { ...result, ui };
     }),
   );
 
