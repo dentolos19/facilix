@@ -1,22 +1,23 @@
-import { MousePointerClickIcon } from "lucide-react";
-
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "#/components/ui/empty";
 import type { FacilityEventView } from "#/lib/functions/events";
 import type { DeviceStatus } from "#/lib/monitoring/device-status";
 import type { MonitoringSelection } from "#/lib/monitoring/selection";
+import type { MonitoringStatus } from "#/lib/monitoring/types";
 import type { PlacedItem } from "#/routes/(platform)/facility.$id/-helpers/types";
 
 import { DeviceDetailsPanel } from "./device-details-panel";
 import { EventDetailsPanel } from "./event-details-panel";
+import { FacilityOverviewPanel } from "./facility-overview-panel";
 import { ZoneDetailsPanel } from "./zone-details-panel";
 
-/** The event, device, or zone that is selected. */
+/** The event, device, or zone that is selected, or the whole facility when nothing is. */
 export function MonitoringDetailsPanel({
   selection,
   events,
   items,
   statuses,
   facilityId,
+  monitoringStatus,
+  name,
   onSelectDevice,
   onSelectEvent,
 }: {
@@ -25,6 +26,8 @@ export function MonitoringDetailsPanel({
   items: PlacedItem[];
   statuses: Record<string, DeviceStatus>;
   facilityId: string;
+  monitoringStatus: MonitoringStatus;
+  name: string;
   onSelectDevice: (deviceId: string) => void;
   onSelectEvent: (eventId: string) => void;
 }) {
@@ -64,16 +67,12 @@ export function MonitoringDetailsPanel({
   }
 
   return (
-    <Empty className="h-full border-0">
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <MousePointerClickIcon />
-        </EmptyMedia>
-        <EmptyTitle>Nothing Selected</EmptyTitle>
-        <EmptyDescription>
-          Select an event to see its evidence, or a device or zone to see how it is doing.
-        </EmptyDescription>
-      </EmptyHeader>
-    </Empty>
+    <FacilityOverviewPanel
+      items={items}
+      monitoringStatus={monitoringStatus}
+      name={name}
+      onSelectDevice={onSelectDevice}
+      statuses={statuses}
+    />
   );
 }

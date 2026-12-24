@@ -31,6 +31,7 @@ import { generateFacilityLayoutFromFile } from "#/lib/functions/facility-layout"
 import { getFacilitySettings, saveFacilitySettings } from "#/lib/functions/facility-settings";
 import { clearContainerLogs } from "#/lib/functions/server";
 import { createFacilityLayoutDocument, parseImportedFacilityLayout } from "#/lib/layouts";
+import { isMonitored } from "#/lib/monitoring/health";
 import { DEFAULT_FACILITY_SETTINGS, type FacilitySettings } from "#/lib/monitoring/logs";
 import {
   deselectRemoved,
@@ -186,6 +187,8 @@ function FacilityPage({ facilityId }: { facilityId: string }) {
         setName(snapshot.name);
         setSettings(saved.settings);
         setStatuses(snapshot.deviceStatuses);
+        // An empty map says what to do first, so phones open on it.
+        if (snapshot.zones.length + snapshot.devices.length === 0) setPane("map");
         loadLayout(recomputeZoneLinks(fromSnapshot(snapshot.canvasData, snapshot.zones, snapshot.devices)));
       } catch (error) {
         if (!isCanceled) setLoadError(error instanceof Error ? error.message : "Unable to load the facility.");
@@ -508,6 +511,12 @@ function FacilityPage({ facilityId }: { facilityId: string }) {
   // ── Modes ────────────────────────────────────────────────────────────────
 
   const startMonitoring = () => {
+    if (!items.some(({ type }) => isMonitored(type))) {
+      toast.error("Add a camera or sensor before you start monitoring.", {
+        description: "Edit the layout to place one.",
+      });
+      return;
+    }
     const unready = items.find(({ props, type }) => {
       if (type !== "CCTV") return false;
       return (props.videoSource ?? "simulation") === "simulation" ? !props.simulationStream : !props.streamUrl;
@@ -601,6 +610,7 @@ function FacilityPage({ facilityId }: { facilityId: string }) {
         <CanvasEditor
           onAddItem={addItem}
           onDeleteItems={deleteItems}
+          onEditLayout={toggleEdit}
           onHoverItem={hoverItem}
           onHoverMove={hoverMove}
           onMoveItems={moveItems}
@@ -674,6 +684,8 @@ function FacilityPage({ facilityId }: { facilityId: string }) {
       events={incidents}
       facilityId={facilityId}
       items={items}
+      monitoringStatus={monitoring.status}
+      name={name}
       onSelectDevice={openItem}
       onSelectEvent={selectEvent}
       selection={shownSelection}

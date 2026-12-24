@@ -6,6 +6,7 @@ import {
   ArrowUpToLineIcon,
   MaximizeIcon,
   MinusIcon,
+  PencilIcon,
   PlusIcon,
   Trash2Icon,
 } from "lucide-react";
@@ -176,6 +177,7 @@ export function CanvasEditor({
   onHoverMove,
   onReorderItem,
   onDeleteItems,
+  onEditLayout,
 }: CanvasEditorProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<Konva.Stage>(null);
@@ -510,6 +512,12 @@ export function CanvasEditor({
               ? "Edit the layout to add zones, cameras, and sensors."
               : "Add a component from the list, or import a layout or floor plan from the File menu."}
           </p>
+          {readOnly && onEditLayout ? (
+            <Button className="pointer-events-auto mt-3" onClick={onEditLayout} variant="outline">
+              <PencilIcon data-icon="inline-start" />
+              Edit Layout
+            </Button>
+          ) : null}
         </div>
       )}
 
@@ -783,7 +791,8 @@ function DeviceShape({
   const color = itemColor(item);
   const tone = status ? deviceStatusStyle(status).tone : null;
   const needsAttention = toneNeedsAttention(tone);
-  const glyph = tone && STATUS_GLYPH[tone];
+  // While monitoring is off, every device would carry the same mark, and the header already says so.
+  const glyph = tone && status !== "unmonitored" && STATUS_GLYPH[tone];
   const markerScale = markerScaleAt(scale);
   const labelSize = 11 / markerScale;
   const iconShape = String(item.props.iconShape ?? DEFAULT_ICON_SHAPES[item.type]);

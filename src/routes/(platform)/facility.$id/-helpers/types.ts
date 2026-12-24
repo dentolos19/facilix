@@ -339,6 +339,8 @@ export interface CanvasEditorProps {
   /** Adds an item around a map point. */
   onAddItem: (type: PlacedItemType, center: { x: number; y: number }) => void;
   onDeleteItems: (ids: string[]) => void;
+  /** Offers to edit the layout from an empty map that is only shown. */
+  onEditLayout?: () => void;
   onHoverItem: (id: string | null) => void;
   onHoverMove: (x: number, y: number) => void;
   onMoveItems: (positions: Map<string, { x: number; y: number }>) => void;
