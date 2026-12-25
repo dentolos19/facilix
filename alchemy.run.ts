@@ -19,10 +19,9 @@ const domain = "facilix.dennise.me";
 const title = "Facilix";
 
 /**
- * Derives every resource name from `workerName`: the app Worker is `facilix-app`, the workflows `facilix-processor`
- * and `facilix-pruner`, and the database and bucket `facilix`. Production keeps the names of the data resources
- * deployed before Alchemy, and every other stage appends its own name, so `facilix-app` becomes `facilix-app-staging`.
- * Names only allow lowercase letters, digits, and hyphens, so `dev_dennise` becomes `dev-dennise`.
+ * Derives every resource name from `workerName`: the app Worker, database, and bucket are `facilix`, and the workflows
+ * `facilix-processor` and `facilix-pruner`. Every other stage appends its own name, so `facilix` becomes
+ * `facilix-staging`. Names only allow lowercase letters, digits, and hyphens, so `dev_dennise` becomes `dev-dennise`.
  */
 const names = Effect.gen(function* () {
   const { stage } = yield* Stack;
@@ -59,7 +58,7 @@ export const App = Cloudflare.Website.Vite(
     const url = production ? `https://${domain}` : Cloudflare.Worker.URL;
     return {
       // A new Worker that replaced the `facilix` Worker deployed before Alchemy. See decision 0002.
-      name: name("app"),
+      name: name(),
       main: "./src/server.ts",
       compatibility: { date: "2026-10-01", flags: ["nodejs_compat"] },
       // Production is served only on its custom domain; other stages use their workers.dev URL.

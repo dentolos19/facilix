@@ -50,6 +50,7 @@ Deployed state lives in the `facilix-state` Worker, encrypted with `ALCHEMY_PASS
   Writes made after the cutover stay in D1 and R2.
 
 - The GitHub `Production` environment's secrets and variables, which the `cf` CLI deploy used, became unused at the cutover.
+- On December 25, 2026, the production Worker was renamed in place from `facilix-app` to `facilix`, because the app's main resources share its plain name. Cloudflare kept the Worker's ID, domains, and data. Mentions of `facilix-app` in earlier text use the old name.
 
 ### References
 
