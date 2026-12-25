@@ -6,7 +6,13 @@ import { TooltipProvider } from "#/components/ui/tooltip";
 
 export default function AppProvider({ children }: { children: ReactNode }) {
   return (
-    <ThemeProvider attribute="class" defaultTheme="system" disableTransitionOnChange enableSystem>
+    <ThemeProvider
+      attribute="class"
+      defaultTheme="system"
+      disableTransitionOnChange
+      enableSystem
+      storageKey="facilix.theme"
+    >
       <TooltipProvider>
         {children}
         <Toaster />

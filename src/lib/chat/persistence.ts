@@ -1,7 +1,7 @@
 import type { ChatClientPersistence, UIMessage } from "@tanstack/ai-client";
 
 function chatStorageKey(id: string): string {
-  return `facilix-chat-${id}`;
+  return `facilix.chat.${id}`;
 }
 
 /**

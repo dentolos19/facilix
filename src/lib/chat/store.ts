@@ -37,7 +37,7 @@ function makeClient(facilityId: string): ChatClient {
     refusedMessage = message;
   });
   return new ChatClient({
-    threadId: `facility-chat-${facilityId}`,
+    threadId: facilityId,
     connection: fetchServerSentEvents("/api/chat", { fetchClient: fetchChat as typeof fetch }),
     forwardedProps: { facilityId },
     persistence: localChatPersistence,

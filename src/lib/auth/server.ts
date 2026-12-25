@@ -16,6 +16,10 @@ export function createAuth(binding: D1Database) {
         verification: schema.verification,
       },
     }),
+    advanced: {
+      cookiePrefix: "facilix",
+      cookies: { session_token: { name: "facilix.sessionToken" } },
+    },
     emailAndPassword: {
       enabled: true,
     },
