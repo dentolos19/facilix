@@ -544,10 +544,12 @@ export function createChatTools(facilityId: string, userId: string) {
       const answer = inspectable ? await describeMedia(bytes, asset.type, prompt, { maxTokens: 800 }) : null;
 
       const result = {
-        status: answer ? "inspected" : "unsupported",
+        status: answer ? "inspected" : inspectable ? "no_answer" : "unsupported",
         answer:
           answer ??
-          `Media type ${asset.type} cannot be visually inspected, but its metadata is available to the assistant.`,
+          (inspectable
+            ? "The inspection gave no answer this time. The file itself can be inspected, so trying again may work."
+            : `Media type ${asset.type} cannot be visually inspected, but its metadata is available to the assistant.`),
         asset: { id: asset.id, name: asset.name, type: asset.type, size: asset.size, url: assetUrl(asset.id) },
       };
       if (!answer) return result;

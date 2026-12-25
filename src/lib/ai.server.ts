@@ -1,7 +1,5 @@
-import { chat } from "@tanstack/ai";
 import { createOpenRouterText } from "@tanstack/ai-openrouter";
 import { env } from "cloudflare:workers";
-import { z } from "zod";
 
 import { toBase64 } from "#/lib/base64";
 import { createLogger } from "#/lib/logs";
@@ -10,6 +8,8 @@ const log = createLogger("openrouter");
 
 const BASE_URL = "https://openrouter.ai/api/v1";
 const OPENROUTER_TIMEOUT_MS = 45_000;
+/** The most a model may think before it answers. It counts toward the token limit, so requests add it on top. */
+const REASONING_TOKENS = 2000;
 
 type ChatModel = Parameters<typeof createOpenRouterText>[0];
 
@@ -39,7 +39,7 @@ type ChatRequest = {
   messages: { role: "user"; content: ContentPart[] }[];
   max_tokens: number;
   temperature: number;
-  provider?: { only: string[]; allow_fallbacks: false };
+  reasoning: { max_tokens: number };
   response_format?: { type: "json_object" };
   stream: false;
 };
@@ -49,30 +49,11 @@ type ChatResponse = {
   error?: { message?: string; code?: number };
 };
 
-const FacilityLayoutOutputSchema = z.object({
-  facilityName: z.string(),
-  items: z.array(
-    z.object({
-      id: z.string(),
-      type: z.enum(["Zone", "CCTV", "Sensor", "Signal"]),
-      x: z.number(),
-      y: z.number(),
-      width: z.number(),
-      height: z.number(),
-      zoneId: z.string().nullable(),
-      name: z.string(),
-      status: z.string(),
-      notes: z.string(),
-      props: z.object({}).passthrough(),
-    }),
-  ),
-});
-
 function toDataUrl(bytes: Uint8Array, mime: string): string {
   return `data:${mime};base64,${toBase64(bytes)}`;
 }
 
-/** Sends one completion request. OpenRouter's error text goes to the logs only, because callers store what is thrown. */
+/** Sends one completion request. `maxTokens` is for the answer alone. OpenRouter's error text goes to the logs only, because callers store what is thrown. */
 async function requestCompletion(
   parts: ContentPart[],
   options: { maxTokens: number; json?: boolean },
@@ -81,10 +62,10 @@ async function requestCompletion(
   const request: ChatRequest = {
     model,
     messages: [{ role: "user", content: parts }],
-    max_tokens: options.maxTokens,
+    max_tokens: options.maxTokens + REASONING_TOKENS,
     temperature: 0.2,
+    reasoning: { max_tokens: REASONING_TOKENS },
     ...(options.json ? { response_format: { type: "json_object" } } : {}),
-    ...(model.startsWith("qwen/") ? { provider: { only: ["alibaba"], allow_fallbacks: false } } : {}),
     stream: false,
   };
 
@@ -167,7 +148,7 @@ export async function generateFacilityLayoutFromImage(
   bytes: Uint8Array,
   mimeType: string,
   target: { width: number; height: number },
-): Promise<z.infer<typeof FacilityLayoutOutputSchema>> {
+): Promise<unknown> {
   const prompt = `Analyze this facility image and build a practical 2D facility layout for a ${target.width} by ${target.height} pixel canvas.
 
 Identify labeled or visually distinct rooms and operational areas as Zone rectangles. Add CCTV, Sensor, or Signal items only when the image clearly shows or labels those devices.
@@ -214,23 +195,15 @@ Rules:
 - Prefer a useful simplified layout over invented detail.
   - Do not include markdown or commentary.`;
 
-  return chat({
-    adapter: createChatAdapter(),
-    messages: [
-      {
-        role: "user",
-        content: [
-          { type: "text", content: prompt },
-          { type: "image", source: { type: "url", value: toDataUrl(bytes, mimeType) } },
-        ],
-      },
+  const result = await requestJson(
+    [
+      { type: "text", text: prompt },
+      { type: "image_url", image_url: { url: toDataUrl(bytes, mimeType) } },
     ],
-    modelOptions: {
-      maxCompletionTokens: 5000,
-      temperature: 0.2,
-    },
-    outputSchema: FacilityLayoutOutputSchema,
-  });
+    { maxTokens: 5000 },
+  );
+  if (!result) throw new Error("The model did not return a layout.");
+  return JSON.parse(result);
 }
 
 // ─── Scene alert analysis ────────────────────────────────────────────────

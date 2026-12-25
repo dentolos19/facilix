@@ -500,7 +500,7 @@ export function ChatAssistant({
                   value={input}
                 />
                 <InputGroupAddon align="block-end">
-                  <span className="text-[11px] font-normal">Powered by Qwen</span>
+                  <span className="text-[11px] font-normal">Powered by OpenRouter</span>
                   <div className="ml-auto flex items-center gap-1">
                     {hideHeader && groupedMessages.length > 0 ? (
                       <InputGroupButton
