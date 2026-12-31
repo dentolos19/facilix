@@ -21,7 +21,7 @@ Production's database, bucket, and Worker are protected: a plan that would repla
 
 ## Drift
 
-The [Alchemy Drift Check workflow](../../.github/workflows/drift.yml) fails, and GitHub emails the owner, when a resource was changed outside Alchemy (exit code 2) or could not be checked (3). Read the printed plan, then undo the change by hand or run `just deploy`. Passing `--yes` or `--repair` to `just drift` changes production.
+The [Alchemy Drift workflow](../../.github/workflows/drift.yml) fails, and GitHub emails the owner, when a resource was changed outside Alchemy (exit code 2) or could not be checked (3). Read the printed plan, then undo the change by hand or run `just deploy`. Passing `--yes` or `--repair` to `just drift` changes production.
 
 ## Data
 
